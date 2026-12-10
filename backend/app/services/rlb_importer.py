@@ -1,7 +1,7 @@
 import os
 import struct
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
@@ -132,6 +132,22 @@ def _decode_dbf_value(raw: bytes, field: DbfFieldSpec, encoding: str) -> Any:
     if field.ftype == "L":
         ch = raw.decode("ascii", errors="ignore").strip().upper()
         return ch in ("T", "Y", "1", "I")
+    if field.ftype in ("I", "+"):
+        # 4-byte little-endian signed integer (Visual FoxPro). Decoding it as
+        # text produced raw byte garbage such as b"\x01\x00\x00\x00".
+        return struct.unpack("<i", raw[:4].ljust(4, b"\x00"))[0]
+    if field.ftype in ("B", "O"):
+        return struct.unpack("<d", raw[:8].ljust(8, b"\x00"))[0]
+    if field.ftype == "Y":
+        # Currency: 8-byte integer scaled by 10^4.
+        return Decimal(struct.unpack("<q", raw[:8].ljust(8, b"\x00"))[0]) / Decimal(10000)
+    if field.ftype in ("T", "@"):
+        # Julian day + milliseconds since midnight.
+        days, millis = struct.unpack("<ii", raw[:8].ljust(8, b"\x00"))
+        if not days:
+            return None
+        epoch = date(4713, 1, 1).toordinal() + days - 1
+        return datetime.fromordinal(epoch) + timedelta(milliseconds=millis)
     return raw.decode(encoding, errors="replace").strip()
 
 
@@ -254,7 +270,7 @@ def import_rlb_dbf_invoices(
             continue
         inv_num = str(inv_num).strip()
 
-        raw_dir = str(_pick(row, "IRANY", "TIPUS", "NAPLO") or "").strip().upper()
+        raw_dir = str(_pick(row, "IRANY", "TIPUS", "NAPLO", "STATUSZ") or "").strip().upper()
         if raw_dir in ("S", "SZ", "SZALLITO", "INBOUND", "B", "BEJOVO"):
             direction = "INBOUND"
         elif raw_dir in ("V", "VEVO", "OUTBOUND", "K", "KIMENO"):
@@ -266,7 +282,7 @@ def import_rlb_dbf_invoices(
         delivery_dt = _parse_any_date(_pick(row, "TELJ", "TELJ_DATUM", "TELJDAT")) or issue_dt
         due_dt = _parse_any_date(_pick(row, "FIZHAT", "FIZ_HAT", "HATARIDO", "ESED")) or issue_dt
 
-        partner_name = str(_pick(row, "NEV", "PARTNER", "PARTNERNEV", "CEGNEV", "VEVO", "SZALLITO") or "RLB Partner").strip()
+        partner_name = str(_pick(row, "NEV", "PARTNER", "PARTNERNEV", "PARTNEV", "CEGNEV", "VEVO", "SZALLITO") or "RLB Partner").strip()
         partner_tax = _pick(row, "ADOSZAM", "ADOSZ", "TAXNUM")
         partner_eu_vat = _pick(row, "KADOSZAM", "EUADOSZAM")
         partner_country = str(_pick(row, "OKD", "ORSZAG", "ORSZAGKOD") or "HU")[:2].upper()
@@ -274,9 +290,9 @@ def import_rlb_dbf_invoices(
         partner_city = _pick(row, "VAROS", "TELEPULES")
         partner_addr = _pick(row, "UTCA", "CIM")
 
-        net = _to_decimal(_pick(row, "NETTO", "NETTO_FT", "NETTOOSSZ", "ALAP"))
+        net = _to_decimal(_pick(row, "NETTO", "NETTO_FT", "NETTOOSSZ", "NETTOSSZ", "ALAP"))
         vat = _to_decimal(_pick(row, "AFA", "AFA_FT", "AFAOSSZ"))
-        gross = _to_decimal(_pick(row, "BRUTTO", "BRUTTO_FT", "OSSZEG", "VEGOSSZEG"))
+        gross = _to_decimal(_pick(row, "BRUTTO", "BRUTTO_FT", "BRUTTOSSZ", "OSSZEG", "VEGOSSZEG"))
         if gross == 0 and (net != 0 or vat != 0):
             gross = net + vat
 

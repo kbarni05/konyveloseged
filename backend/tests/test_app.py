@@ -4,6 +4,7 @@ import shutil
 import struct
 import zipfile
 from datetime import date, datetime, timezone
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +20,8 @@ from app.services.nav_client import (  # noqa: E402
     build_query_invoice_digest_xml,
     build_request_signature,
 )
+from app.services.rlb_exporter import _write_dbf  # noqa: E402
+from app.services.rlb_importer import DbfFieldSpec, _decode_dbf_value  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -239,3 +242,67 @@ def test_full_end_to_end_workflow(client: TestClient):
     finally:
         settings.rlb_nas_dir = old_nas_dir
         shutil.rmtree(nas_tmp, ignore_errors=True)
+
+
+def test_i4_field_decodes_as_signed_integer():
+    """A Visual FoxPro integer must not come out as raw bytes."""
+    spec = DbfFieldSpec(name="SORSZAM", ftype="I", length=4, decimals=0)
+    assert _decode_dbf_value(struct.pack("<i", 42), spec, "cp1250") == 42
+    assert _decode_dbf_value(struct.pack("<i", -7), spec, "cp1250") == -7
+
+
+def test_import_maps_real_rlb_vevoszal_fields(client: TestClient):
+    """The real RLB invoice file (Vevoszal.DBF) names its columns differently.
+
+    Regression for the mapping gap found on the live NAS files: PARTNEV,
+    NETTOSSZ and BRUTTOSSZ were ignored, so every imported invoice got the
+    fallback partner name and a zero/total-only amount.
+    """
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "admin@konyveloseged.hu", "password": "admin1234"},
+    )
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    client_list = client.get("/api/clients", headers=headers).json()
+    client_id = client_list[0]["id"]
+
+    fields = [
+        ("BIZSZAM", "C", 50, 0),
+        ("KELT", "D", 8, 0),
+        ("PARTNEV", "C", 60, 0),
+        ("NETTOSSZ", "N", 12, 0),
+        ("AFAOSSZ", "N", 12, 0),
+        ("BRUTTOSSZ", "N", 12, 0),
+        ("STATUSZ", "C", 1, 0),
+    ]
+    record = {
+        "BIZSZAM": "2020/00001",
+        "KELT": date(2020, 12, 3),
+        "PARTNEV": "MINTA PARTNER KFT",
+        "NETTOSSZ": Decimal("100000"),
+        "AFAOSSZ": Decimal("27000"),
+        "BRUTTOSSZ": Decimal("127000"),
+        "STATUSZ": "V",
+    }
+    dbf_bytes = _write_dbf(fields, [record])
+
+    upload = client.post(
+        "/api/rlb/import/upload",
+        headers=headers,
+        data={"client_id": str(client_id), "default_direction": "OUTBOUND", "mark_as_booked": "true"},
+        files={"file": ("Vevoszal.DBF", dbf_bytes, "application/octet-stream")},
+    )
+    assert upload.status_code == 200, upload.text
+    assert upload.json()["created_count"] == 1
+
+    invoices = client.get(f"/api/invoices?client_id={client_id}", headers=headers).json()
+    imported = [i for i in invoices if i["invoice_number"] == "2020/00001"]
+    assert len(imported) == 1
+    row = imported[0]
+    assert row["partner_name"] == "MINTA PARTNER KFT"
+    assert Decimal(str(row["net_amount"])) == Decimal("100000")
+    assert Decimal(str(row["vat_amount"])) == Decimal("27000")
+    assert Decimal(str(row["gross_amount"])) == Decimal("127000")
+    assert row["direction"] == "OUTBOUND"
