@@ -197,8 +197,47 @@ def suggest_client(
     source = Path(settings.upload_dir) / doc.stored_filename
     identity = extract_identity(_read_text(source)) if source.is_file() else {}
     client, reason = find_client(db, identity.get("account"), identity.get("owner_name"))
+
+    # Előnézet: mit tartalmaz a fájl, és hova kerülne.
+    preview = None
+    if source.is_file() and doc.category == "bankkivonat":
+        try:
+            from app.services.bank_parser import parse_bank_statement
+
+            parsed = parse_bank_statement(
+                source.read_bytes(), doc.original_filename, bank_hint=doc.bank_source or ""
+            )
+            preview = {
+                "kind": "bankkivonat",
+                "bank": parsed.get("detected_bank"),
+                "format": parsed.get("format"),
+                "transactions": parsed.get("transaction_count"),
+                "credit": parsed.get("total_credit"),
+                "debit": parsed.get("total_debit"),
+                "net": parsed.get("net_change"),
+                "period": identity.get("period"),
+                "account": identity.get("account"),
+                "owner": identity.get("owner_name"),
+                "first_rows": parsed.get("transactions", [])[:5],
+            }
+        except Exception:  # noqa: BLE001 - az előnézet nem buktathatja a kérést
+            preview = None
+
+    target = None
+    if client is not None:
+        company = _company_dir(Path(MOUNT), client.tax_number)
+        month = identity.get("period") or "ismeretlen"
+        base = company if company is not None else Path(MOUNT) / "bankkivonat" / "_azonositatlan"
+        target_dir = base / "bankkivonat" / month if company is not None else base / month
+        bank = (doc.bank_source or "bank").strip().replace(" ", "")[:20] or "bank"
+        target = str(target_dir / f"{bank}_{month}_kivonat{source.suffix.lower() or '.pdf'}")
+        if preview is not None:
+            preview["target"] = target
+            preview["identified"] = company is not None
+
     return {
         "identity": identity,
+        "preview": preview,
         "match": (
             {"client_id": client.id, "client_name": client.name, "reason": reason}
             if client is not None

@@ -2,7 +2,22 @@ import React, { useEffect, useState } from "react";
 import { api } from "../api";
 import { Client } from "../types";
 
+interface Preview {
+  kind: string;
+  bank?: string;
+  format?: string;
+  transactions?: number;
+  credit?: string;
+  debit?: string;
+  net?: string;
+  period?: string;
+  target?: string;
+  identified?: boolean;
+  first_rows?: { booking_date: string; description: string; amount: string }[];
+}
+
 interface Suggestion {
+  preview?: Preview | null;
   identity: {
     owner_name?: string | null;
     account?: string | null;
@@ -95,6 +110,36 @@ export default function PublishDialog({ documentId, filename, clients, onClose, 
                 {suggestion.identity.period || "nincs időszak"}
               </div>
             </div>
+
+            {suggestion.preview && (
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 dark:border-indigo-900 dark:bg-indigo-950/30">
+                <div className="text-xs uppercase tracking-wide text-indigo-500">
+                  Amit importálunk
+                </div>
+                <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
+                  <span>Bank: <b>{suggestion.preview.bank || "?"}</b></span>
+                  <span>Tételek: <b>{suggestion.preview.transactions ?? 0}</b></span>
+                  <span>Jóváírás: <b>{suggestion.preview.credit} Ft</b></span>
+                  <span>Terhelés: <b>{suggestion.preview.debit} Ft</b></span>
+                  <span>Egyenleg: <b>{suggestion.preview.net} Ft</b></span>
+                  <span>Időszak: <b>{suggestion.preview.period || "?"}</b></span>
+                </div>
+                {suggestion.preview.first_rows && suggestion.preview.first_rows.length > 0 && (
+                  <ul className="mt-2 space-y-0.5 text-xs text-slate-600 dark:text-slate-400">
+                    {suggestion.preview.first_rows.map((row, i) => (
+                      <li key={i} className="truncate">
+                        {row.booking_date} · {row.description} · <b>{row.amount}</b>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {suggestion.preview.target && (
+                  <div className="mt-2 break-all rounded bg-white/70 p-2 font-mono text-[11px] text-slate-600 dark:bg-slate-900/60 dark:text-slate-300">
+                    → {suggestion.preview.target}
+                  </div>
+                )}
+              </div>
+            )}
 
             {suggestion.match && (
               <label className="flex cursor-pointer items-start gap-2 rounded-lg border p-3 dark:border-slate-700">

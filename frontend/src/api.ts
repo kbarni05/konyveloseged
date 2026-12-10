@@ -231,6 +231,19 @@ export const api = {
       identity: { owner_name?: string | null; account?: string | null; period?: string | null };
       match: { client_id: number; client_name: string; reason: string } | null;
       reason: string;
+      preview?: {
+        kind: string;
+        bank?: string;
+        format?: string;
+        transactions?: number;
+        credit?: string;
+        debit?: string;
+        net?: string;
+        period?: string;
+        target?: string;
+        identified?: boolean;
+        first_rows?: { booking_date: string; description: string; amount: string }[];
+      } | null;
     }>(`/api/documents/${id}/suggest-client`),
   publishDocument: (id: number, payload: Record<string, unknown>) =>
     request<{ path: string; client_name: string; identified: boolean }>(
