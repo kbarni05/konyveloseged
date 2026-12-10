@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -332,6 +333,52 @@ def sync_client_nav(
             f"{created_count} új, {updated_count} frissített számla, {auto_paired} automatikus párosítás."
         ),
     )
+
+
+class TaxpayerQueryRequest(BaseModel):
+    tax_number: str = Field(..., min_length=8, max_length=32)
+
+
+def _make_nav_client(client: Client) -> NavOnlineSzamlaClient:
+    return NavOnlineSzamlaClient(
+        env=client.nav_env,
+        tax_number=client.tax_number,
+        login=client.nav_login,
+        password=decrypt_secret(client.nav_password_enc),
+        signature_key=decrypt_secret(client.nav_signature_key_enc),
+        exchange_key=decrypt_secret(client.nav_exchange_key_enc),
+    )
+
+
+@router.post("/api/clients/{client_id}/nav-test")
+def test_client_nav_connection(
+    client_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    client = db.query(Client).filter(Client.id == client_id).first()
+    if not client:
+        raise HTTPException(status_code=404, detail="Ügyfél nem található.")
+    try:
+        return _make_nav_client(client).token_exchange()
+    except NavApiError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/api/clients/{client_id}/nav-taxpayer")
+def query_client_nav_taxpayer(
+    client_id: int,
+    payload: TaxpayerQueryRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    client = db.query(Client).filter(Client.id == client_id).first()
+    if not client:
+        raise HTTPException(status_code=404, detail="Ügyfél nem található.")
+    try:
+        return _make_nav_client(client).query_taxpayer(payload.tax_number)
+    except NavApiError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/api/clients/{client_id}/request-missing", response_model=MessageOut)

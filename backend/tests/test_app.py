@@ -331,6 +331,59 @@ def test_full_end_to_end_workflow(client: TestClient):
     assert rlb_bank_csv.status_code == 200
     assert b"DATUM;IRANY;PARTNER;KOZLEMENY;OSSZEG;DEVIZA" in rlb_bank_csv.content
 
+    # 16. NAV 3.0 tokenExchange, queryTaxpayer, queryInvoiceCheck, queryInvoiceChainDigest
+    nav_test = client.post(f"/api/clients/{client_id}/nav-test", headers=headers)
+    assert nav_test.status_code == 200
+    assert nav_test.json()["ok"] is True
+
+    nav_tp = client.post(
+        f"/api/clients/{client_id}/nav-taxpayer",
+        headers=headers,
+        json={"tax_number": "10773381-2-44"},
+    )
+    assert nav_tp.status_code == 200
+    assert nav_tp.json()["valid"] is True
+    assert nav_tp.json()["tax_number_core"] == "10773381"
+
+    nav_chk = client.get(f"/api/invoices/{first_inv['id']}/nav-check", headers=headers)
+    assert nav_chk.status_code == 200
+    assert nav_chk.json()["exists_in_nav"] is True
+
+    nav_chain = client.get(f"/api/invoices/{first_inv['id']}/nav-chain", headers=headers)
+    assert nav_chain.status_code == 200
+    assert len(nav_chain.json()["elements"]) >= 1
+
+
+def test_nav_30_extra_xml_and_aes_token_decrypt():
+    import base64
+    from cryptography.hazmat.primitives import padding as sym_padding
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    from app.services.nav_client import (
+        build_query_invoice_chain_digest_xml,
+        build_query_invoice_check_xml,
+        build_query_taxpayer_xml,
+        build_token_exchange_xml,
+        decrypt_exchange_token,
+    )
+
+    assert b"TokenExchangeRequest" in build_token_exchange_xml("u", "p", "12345678", "sig")
+    assert b"QueryTaxpayerRequest" in build_query_taxpayer_xml("u", "p", "12345678", "sig", "10773381-2-44")
+    assert b"QueryInvoiceChainDigestRequest" in build_query_invoice_chain_digest_xml(
+        "u", "p", "12345678", "sig", "INV-1", "OUTBOUND"
+    )
+    assert b"QueryInvoiceCheckRequest" in build_query_invoice_check_xml(
+        "u", "p", "12345678", "sig", "INV-1", "OUTBOUND"
+    )
+
+    # AES-128-ECB round-trip test for NAV exchangeToken
+    key = "a1b2c3d4e5f6g7h8"
+    plain_token = "NAV-EXCHANGE-TOKEN-1234567890"
+    padder = sym_padding.PKCS7(128).padder()
+    padded = padder.update(plain_token.encode("utf-8")) + padder.finalize()
+    enc = Cipher(algorithms.AES(key.encode("utf-8")), modes.ECB()).encryptor()
+    ct = enc.update(padded) + enc.finalize()
+    assert decrypt_exchange_token(base64.b64encode(ct).decode("ascii"), key) == plain_token
+
 
 def test_i4_field_decodes_as_signed_integer():
     """A Visual FoxPro integer must not come out as raw bytes."""

@@ -68,6 +68,42 @@ export const api = {
       `/api/clients/${id}/nav-sync`,
       { method: "POST", body: JSON.stringify(payload) }
     ),
+  testNavConnection: (id: number) =>
+    request<{ ok: boolean; env: string; token_preview: string; valid_to?: string; message: string }>(
+      `/api/clients/${id}/nav-test`,
+      { method: "POST" }
+    ),
+  queryNavTaxpayer: (id: number, tax_number: string) =>
+    request<{
+      valid: boolean;
+      env: string;
+      tax_number_core: string;
+      tax_number_full?: string;
+      taxpayer_name?: string;
+      taxpayer_short_name?: string;
+      address?: string;
+      message?: string;
+    }>(`/api/clients/${id}/nav-taxpayer`, {
+      method: "POST",
+      body: JSON.stringify({ tax_number }),
+    }),
+  getInvoiceNavChain: (invoiceId: number) =>
+    request<{
+      env: string;
+      invoice_number: string;
+      direction: string;
+      elements: {
+        invoice_number: string;
+        invoice_operation: string;
+        ins_date: string;
+        transaction_id: string;
+        original_request_version: string;
+      }[];
+    }>(`/api/invoices/${invoiceId}/nav-chain`),
+  checkInvoiceNav: (invoiceId: number) =>
+    request<{ env: string; invoice_number: string; direction: string; exists_in_nav: boolean }>(
+      `/api/invoices/${invoiceId}/nav-check`
+    ),
   requestMissingDocs: (id: number) =>
     request<import("./types").MessageItem>(`/api/clients/${id}/request-missing`, {
       method: "POST",

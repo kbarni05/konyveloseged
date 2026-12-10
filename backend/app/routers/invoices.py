@@ -12,6 +12,8 @@ from app.deps import get_current_user
 from app.models import Client, Document, Invoice, User
 from app.routers.clients import invoice_to_out
 from app.schemas import InvoiceOut, InvoicePairRequest, RlbExportRequest
+from app.security import decrypt_secret
+from app.services.nav_client import NavApiError, NavOnlineSzamlaClient
 from app.services.rlb_exporter import (
     export_rlb_csv,
     export_rlb_dbf_egyszeres,
@@ -206,6 +208,56 @@ def update_invoice_notes(
     db.commit()
     db.refresh(inv)
     return invoice_to_out(inv)
+
+
+def _nav_client_for_invoice(inv: Invoice) -> NavOnlineSzamlaClient:
+    cl = inv.client
+    return NavOnlineSzamlaClient(
+        env=cl.nav_env,
+        tax_number=cl.tax_number,
+        login=cl.nav_login,
+        password=decrypt_secret(cl.nav_password_enc),
+        signature_key=decrypt_secret(cl.nav_signature_key_enc),
+        exchange_key=decrypt_secret(cl.nav_exchange_key_enc),
+    )
+
+
+@router.get("/api/invoices/{invoice_id}/nav-chain")
+def get_invoice_nav_chain(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Számla nem található.")
+    try:
+        return _nav_client_for_invoice(inv).query_invoice_chain_digest(
+            invoice_number=inv.invoice_number,
+            direction=inv.direction,
+            supplier_tax_number=inv.partner_tax_number if inv.direction == "INBOUND" else None,
+        )
+    except NavApiError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/api/invoices/{invoice_id}/nav-check")
+def check_invoice_in_nav(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Számla nem található.")
+    try:
+        return _nav_client_for_invoice(inv).query_invoice_check(
+            invoice_number=inv.invoice_number,
+            direction=inv.direction,
+            supplier_tax_number=inv.partner_tax_number if inv.direction == "INBOUND" else None,
+        )
+    except NavApiError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _query_for_rlb(db: Session, payload: RlbExportRequest) -> list[Invoice]:

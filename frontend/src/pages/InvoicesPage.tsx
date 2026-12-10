@@ -9,6 +9,7 @@ import {
   Link2,
   MessageSquarePlus,
   Search,
+  ShieldCheck,
   Upload,
   X,
 } from "lucide-react";
@@ -26,6 +27,20 @@ export default function InvoicesPage() {
   const [direction, setDirection] = useState("");
   const [missingOnly, setMissingOnly] = useState(searchParams.get("missing") === "true");
   const [search, setSearch] = useState("");
+
+  // NAV lánc és ellenőrzés modal
+  const [navInfoModal, setNavInfoModal] = useState<{
+    invoice_number: string;
+    exists_in_nav: boolean;
+    env: string;
+    elements: {
+      invoice_number: string;
+      invoice_operation: string;
+      ins_date: string;
+      transaction_id: string;
+      original_request_version: string;
+    }[];
+  } | null>(null);
 
   // Külföldi / kézi számla modal
   const [showManual, setShowManual] = useState(false);
@@ -87,6 +102,23 @@ export default function InvoicesPage() {
   const handlePairSelect = async (inv: Invoice, docIdStr: string) => {
     await api.pairInvoice(inv.id, docIdStr ? Number(docIdStr) : null);
     load();
+  };
+
+  const handleNavInspect = async (inv: Invoice) => {
+    try {
+      const [chk, chain] = await Promise.all([
+        api.checkInvoiceNav(inv.id),
+        api.getInvoiceNavChain(inv.id),
+      ]);
+      setNavInfoModal({
+        invoice_number: inv.invoice_number,
+        exists_in_nav: chk.exists_in_nav,
+        env: chk.env,
+        elements: chain.elements,
+      });
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "NAV lekérdezés sikertelen");
+    }
   };
 
   const handleEditNote = async (inv: Invoice) => {
@@ -318,18 +350,27 @@ export default function InvoicesPage() {
                           <MessageSquarePlus className="w-4 h-4" />
                         </button>
                         {inv.source !== "manual" && (
-                          <button
-                            onClick={() =>
-                              api.downloadProtected(
-                                `/api/invoices/${inv.id}/xml`,
-                                `${inv.invoice_number}.xml`
-                              )
-                            }
-                            title="NAV 3.0 XML letöltése"
-                            className="p-1.5 text-slate-500 hover:text-indigo-500 rounded"
-                          >
-                            <Code2 className="w-4 h-4" />
-                          </button>
+                          <>
+                            <button
+                              onClick={() => handleNavInspect(inv)}
+                              title="NAV 3.0 ellenőrzés és módosítási lánc (/queryInvoiceCheck & /queryInvoiceChainDigest)"
+                              className="p-1.5 text-slate-500 hover:text-emerald-500 rounded"
+                            >
+                              <ShieldCheck className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() =>
+                                api.downloadProtected(
+                                  `/api/invoices/${inv.id}/xml`,
+                                  `${inv.invoice_number}.xml`
+                                )
+                              }
+                              title="NAV 3.0 XML letöltése"
+                              className="p-1.5 text-slate-500 hover:text-indigo-500 rounded"
+                            >
+                              <Code2 className="w-4 h-4" />
+                            </button>
+                          </>
                         )}
                       </td>
                     </tr>
@@ -340,6 +381,65 @@ export default function InvoicesPage() {
           </div>
         )}
       </div>
+
+      {/* NAV 3.0 ellenőrzés és módosítási lánc modal */}
+      {navInfoModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                  NAV 3.0 Ellenőrzés: <span className="font-mono">{navInfoModal.invoice_number}</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Környezet: {navInfoModal.env.toUpperCase()}
+                </p>
+              </div>
+              <button onClick={() => setNavInfoModal(null)}>
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
+            <div
+              className={`p-3 rounded-xl text-sm font-medium ${
+                navInfoModal.exists_in_nav
+                  ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800"
+                  : "bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800"
+              }`}
+            >
+              /queryInvoiceCheck:{" "}
+              {navInfoModal.exists_in_nav
+                ? "A számla érvényesen szerepel a NAV Online Számla rendszerében."
+                : "A számla nem található a NAV rendszerében."}
+            </div>
+            <div>
+              <h4 className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase mb-2">
+                Módosítási / Sztornó lánc (/queryInvoiceChainDigest)
+              </h4>
+              <div className="space-y-2">
+                {navInfoModal.elements.map((el, i) => (
+                  <div
+                    key={i}
+                    className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 text-xs flex items-center justify-between"
+                  >
+                    <div>
+                      <div className="font-mono font-semibold text-slate-900 dark:text-white">
+                        {el.invoice_number} ({el.invoice_operation})
+                      </div>
+                      <div className="text-slate-500 dark:text-slate-400">
+                        Tranzakció: {el.transaction_id} • v{el.original_request_version}
+                      </div>
+                    </div>
+                    <span className="font-mono text-slate-400">{el.ins_date?.slice(0, 10)}</span>
+                  </div>
+                ))}
+                {navInfoModal.elements.length === 0 && (
+                  <p className="text-xs text-slate-500">Nincs módosítási lánc adat.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Külföldi / Kézi számla modal */}
       {showManual && (

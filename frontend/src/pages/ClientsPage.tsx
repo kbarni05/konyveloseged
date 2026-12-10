@@ -6,8 +6,10 @@ import {
   MessageSquare,
   Plus,
   RefreshCw,
+  Search,
   Send,
   Settings2,
+  ShieldCheck,
   Trash2,
   X,
 } from "lucide-react";
@@ -50,6 +52,18 @@ export default function ClientsPage() {
   const [chatClient, setChatClient] = useState<Client | null>(null);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [chatInput, setChatInput] = useState("");
+
+  // NAV Adószám lekérdező modal (queryTaxpayer)
+  const [taxLookupClient, setTaxLookupClient] = useState<Client | null>(null);
+  const [lookupTaxNum, setLookupTaxNum] = useState("");
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupResult, setLookupResult] = useState<{
+    valid: boolean;
+    tax_number_full?: string;
+    taxpayer_name?: string;
+    address?: string;
+    message?: string;
+  } | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -159,6 +173,34 @@ export default function ClientsPage() {
     setBanner({ type: "ok", text: `Ügyfél Portál link másolva: ${url}` });
   };
 
+  const handleNavTest = async (c: Client) => {
+    setBanner(null);
+    try {
+      const res = await api.testNavConnection(c.id);
+      setBanner({ type: "ok", text: `${c.name}: ${res.message} (Token: ${res.token_preview})` });
+    } catch (err: unknown) {
+      setBanner({ type: "err", text: err instanceof Error ? err.message : "NAV kapcsolat hiba" });
+    }
+  };
+
+  const handleTaxpayerLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!taxLookupClient || !lookupTaxNum.trim()) return;
+    setLookupLoading(true);
+    setLookupResult(null);
+    try {
+      const res = await api.queryNavTaxpayer(taxLookupClient.id, lookupTaxNum.trim());
+      setLookupResult(res);
+    } catch (err: unknown) {
+      setLookupResult({
+        valid: false,
+        message: err instanceof Error ? err.message : "Adószám lekérdezés sikertelen",
+      });
+    } finally {
+      setLookupLoading(false);
+    }
+  };
+
   const handleDelete = async (c: Client) => {
     if (!confirm(`Biztosan törlöd a(z) ${c.name} ügyfelet és minden számláját?`)) return;
     await api.deleteClient(c.id);
@@ -258,6 +300,24 @@ export default function ClientsPage() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg"
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> NAV 3.0 Szinkron
+                </button>
+                <button
+                  onClick={() => handleNavTest(c)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold rounded-lg"
+                  title="NAV 3.0 /tokenExchange kapcsolat teszt"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" /> NAV Teszt
+                </button>
+                <button
+                  onClick={() => {
+                    setTaxLookupClient(c);
+                    setLookupTaxNum("");
+                    setLookupResult(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 text-xs font-semibold rounded-lg"
+                  title="NAV 3.0 /queryTaxpayer cégkeresés"
+                >
+                  <Search className="w-3.5 h-3.5" /> Adószám kereső
                 </button>
                 <button
                   onClick={() => handleRequestMissing(c)}
@@ -496,6 +556,79 @@ export default function ClientsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* NAV queryTaxpayer adószám kereső modal */}
+      {taxLookupClient && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                  NAV 3.0 Adószám lekérdezés
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Végpont: <code>/queryTaxpayer</code> ({taxLookupClient.nav_env.toUpperCase()})
+                </p>
+              </div>
+              <button onClick={() => setTaxLookupClient(null)}>
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
+            <form onSubmit={handleTaxpayerLookup} className="flex gap-2">
+              <input
+                required
+                placeholder="8 jegyű adószám (pl. 10773381)"
+                value={lookupTaxNum}
+                onChange={(e) => setLookupTaxNum(e.target.value)}
+                className="flex-1 px-3 py-2 border rounded-lg text-sm font-mono"
+              />
+              <button
+                type="submit"
+                disabled={lookupLoading}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg disabled:opacity-50"
+              >
+                {lookupLoading ? "..." : "Lekérdezés"}
+              </button>
+            </form>
+            {lookupResult && (
+              <div
+                className={`p-4 rounded-xl text-sm border space-y-1.5 ${
+                  lookupResult.valid
+                    ? "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
+                    : "bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200"
+                }`}
+              >
+                {lookupResult.valid ? (
+                  <>
+                    <div className="font-bold">{lookupResult.taxpayer_name}</div>
+                    <div className="font-mono text-xs">{lookupResult.tax_number_full}</div>
+                    <div className="text-xs opacity-90">{lookupResult.address}</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingId(null);
+                        setForm({
+                          ...emptyForm,
+                          name: lookupResult.taxpayer_name || "",
+                          tax_number: lookupResult.tax_number_full || lookupTaxNum,
+                          address: lookupResult.address || "",
+                        });
+                        setTaxLookupClient(null);
+                        setShowModal(true);
+                      }}
+                      className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Új ügyfélként felvétel
+                    </button>
+                  </>
+                ) : (
+                  <div>{lookupResult.message || "Adószám nem található."}</div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

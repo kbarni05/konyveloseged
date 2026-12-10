@@ -5,9 +5,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Optional
+from typing import Any, Optional
 
 import httpx
+from cryptography.hazmat.primitives import padding as sym_padding
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from lxml import etree
 
 from app.config import settings
@@ -159,6 +161,96 @@ def build_query_invoice_data_xml(
 ) -> bytes:
     root = _build_common_header_and_user(
         "QueryInvoiceDataRequest", login, password, tax_number, signature_key
+    )
+    q = etree.SubElement(root, f"{{{NAV_API_NS}}}invoiceNumberQuery")
+    etree.SubElement(q, f"{{{NAV_API_NS}}}invoiceNumber").text = invoice_number
+    etree.SubElement(q, f"{{{NAV_API_NS}}}invoiceDirection").text = direction
+    if direction == "INBOUND" and supplier_tax_number:
+        etree.SubElement(q, f"{{{NAV_API_NS}}}supplierTaxNumber").text = clean_tax_number_core(
+            supplier_tax_number
+        )
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8")
+
+
+def build_token_exchange_xml(
+    login: str,
+    password: str,
+    tax_number: str,
+    signature_key: str,
+) -> bytes:
+    """NAV 3.0 TokenExchangeRequest XML (nav-gov-hu/Online-Invoice)."""
+    root = _build_common_header_and_user(
+        "TokenExchangeRequest", login, password, tax_number, signature_key
+    )
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8")
+
+
+def decrypt_exchange_token(encoded_token_b64: str, exchange_key: str) -> str:
+    """NAV 3.0 AES-128-ECB + PKCS7 exchangeToken dekódolás a cserekulccsal."""
+    key_bytes = exchange_key.encode("utf-8")
+    if len(key_bytes) not in (16, 24, 32):
+        raise NavApiError("A NAV cserekulcsnak (exchangeKey) pontosan 16 bájtnak kell lennie (AES-128).")
+    cipher_bytes = base64.b64decode(encoded_token_b64)
+    cipher = Cipher(algorithms.AES(key_bytes), modes.ECB())
+    decryptor = cipher.decryptor()
+    padded = decryptor.update(cipher_bytes) + decryptor.finalize()
+    unpadder = sym_padding.PKCS7(128).unpadder()
+    plain = unpadder.update(padded) + unpadder.finalize()
+    return plain.decode("utf-8")
+
+
+def build_query_taxpayer_xml(
+    login: str,
+    password: str,
+    tax_number: str,
+    signature_key: str,
+    target_tax_number: str,
+) -> bytes:
+    """NAV 3.0 QueryTaxpayerRequest XML."""
+    root = _build_common_header_and_user(
+        "QueryTaxpayerRequest", login, password, tax_number, signature_key
+    )
+    etree.SubElement(root, f"{{{NAV_API_NS}}}taxNumber").text = clean_tax_number_core(target_tax_number)
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8")
+
+
+def build_query_invoice_chain_digest_xml(
+    login: str,
+    password: str,
+    tax_number: str,
+    signature_key: str,
+    invoice_number: str,
+    direction: str,
+    supplier_tax_number: Optional[str] = None,
+    page: int = 1,
+) -> bytes:
+    """NAV 3.0 QueryInvoiceChainDigestRequest XML (módosító / sztornó lánc)."""
+    root = _build_common_header_and_user(
+        "QueryInvoiceChainDigestRequest", login, password, tax_number, signature_key
+    )
+    etree.SubElement(root, f"{{{NAV_API_NS}}}page").text = str(page)
+    q = etree.SubElement(root, f"{{{NAV_API_NS}}}invoiceChainQuery")
+    etree.SubElement(q, f"{{{NAV_API_NS}}}invoiceNumber").text = invoice_number
+    etree.SubElement(q, f"{{{NAV_API_NS}}}invoiceDirection").text = direction
+    if direction == "INBOUND" and supplier_tax_number:
+        etree.SubElement(q, f"{{{NAV_API_NS}}}taxNumber").text = clean_tax_number_core(
+            supplier_tax_number
+        )
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8")
+
+
+def build_query_invoice_check_xml(
+    login: str,
+    password: str,
+    tax_number: str,
+    signature_key: str,
+    invoice_number: str,
+    direction: str,
+    supplier_tax_number: Optional[str] = None,
+) -> bytes:
+    """NAV 3.0 QueryInvoiceCheckRequest XML."""
+    root = _build_common_header_and_user(
+        "QueryInvoiceCheckRequest", login, password, tax_number, signature_key
     )
     q = etree.SubElement(root, f"{{{NAV_API_NS}}}invoiceNumberQuery")
     etree.SubElement(q, f"{{{NAV_API_NS}}}invoiceNumber").text = invoice_number
@@ -346,6 +438,206 @@ class NavOnlineSzamlaClient:
             raise NavApiError(f"NAV hiba ({err_code}): {err_msg}")
 
         return root
+
+    def _require_credentials(self, need_exchange_key: bool = False) -> None:
+        if not self.login or not self.password or not self.signature_key:
+            raise NavApiError(
+                "Éles vagy teszt NAV híváshoz add meg a technikai felhasználónevet, jelszót és aláírókulcsot!"
+            )
+        if need_exchange_key and not self.exchange_key:
+            raise NavApiError("A /tokenExchange híváshoz a NAV cserekulcs (exchangeKey) is szükséges!")
+
+    def token_exchange(self) -> dict[str, Any]:
+        """NAV 3.0 /tokenExchange – kapcsolat és kulcsok (aláíró + cserekulcs) ellenőrzése."""
+        if self.env == "demo":
+            now = datetime.now(timezone.utc)
+            return {
+                "ok": True,
+                "env": "demo",
+                "token_preview": "DEMO-TOKEN-****-OK",
+                "valid_from": _format_nav_timestamp(now),
+                "valid_to": _format_nav_timestamp(now + timedelta(minutes=5)),
+                "message": "NAV 3.0 kapcsolat rendben (DEMO szimulátor mód).",
+            }
+
+        self._require_credentials(need_exchange_key=True)
+        payload = build_token_exchange_xml(
+            login=self.login,
+            password=self.password,
+            tax_number=self.tax_number,
+            signature_key=self.signature_key,
+        )
+        resp = self._post_xml("tokenExchange", payload)
+        encoded = _find_text(resp, "encodedExchangeToken")
+        valid_from = _find_text(resp, "tokenValidityFrom")
+        valid_to = _find_text(resp, "tokenValidityTo")
+        if not encoded:
+            raise NavApiError("A NAV válasz nem tartalmazott encodedExchangeToken mezőt.")
+        plain_token = decrypt_exchange_token(encoded, self.exchange_key)
+        masked = f"{plain_token[:6]}...{plain_token[-4:]}" if len(plain_token) > 10 else "***"
+        return {
+            "ok": True,
+            "env": self.env,
+            "token_preview": masked,
+            "valid_from": valid_from,
+            "valid_to": valid_to,
+            "message": f"Sikeres NAV 3.0 tokenExchange ({self.env.upper()}) – aláírókulcs és cserekulcs is érvényes!",
+        }
+
+    def query_taxpayer(self, target_tax_number: str) -> dict[str, Any]:
+        """NAV 3.0 /queryTaxpayer – magyar adószám ellenőrzése és cégadatok lekérdezése."""
+        core = clean_tax_number_core(target_tax_number)
+        if len(core) != 8:
+            raise NavApiError("A lekérdezendő magyar adószám törzsszáma pontosan 8 számjegy legyen!")
+
+        if self.env == "demo":
+            return {
+                "valid": True,
+                "env": "demo",
+                "tax_number_core": core,
+                "tax_number_full": f"{core}-2-41",
+                "taxpayer_name": f"Demo Partner {core[:4]} Kft.",
+                "taxpayer_short_name": f"Demo {core[:4]} Kft.",
+                "vat_code": "2",
+                "county_code": "41",
+                "incorporation": "ORGANIZATION",
+                "postal_code": "1117",
+                "city": "Budapest",
+                "address": "1117 Budapest, Infopark sétány 1.",
+            }
+
+        self._require_credentials()
+        payload = build_query_taxpayer_xml(
+            login=self.login,
+            password=self.password,
+            tax_number=self.tax_number,
+            signature_key=self.signature_key,
+            target_tax_number=core,
+        )
+        resp = self._post_xml("queryTaxpayer", payload)
+        validity = (_find_text(resp, "taxpayerValidity") or "").lower() == "true"
+        if not validity:
+            return {
+                "valid": False,
+                "env": self.env,
+                "tax_number_core": core,
+                "message": "Az adószám nem érvényes vagy nem található a NAV nyilvántartásában.",
+            }
+
+        name = _find_text(resp, "taxpayerData/taxpayerName") or ""
+        short_name = _find_text(resp, "taxpayerData/taxpayerShortName") or name
+        vat_code = _find_text(resp, "taxpayerData/taxNumberDetail/vatCode") or ""
+        county_code = _find_text(resp, "taxpayerData/taxNumberDetail/countyCode") or ""
+        full_tax = f"{core}-{vat_code}-{county_code}" if vat_code and county_code else core
+        incorp = _find_text(resp, "taxpayerData/incorporation") or ""
+
+        zip_code = _find_text(resp, "taxpayerData/taxpayerAddressList/taxpayerAddressItem/taxpayerAddress/postalCode") or ""
+        city = _find_text(resp, "taxpayerData/taxpayerAddressList/taxpayerAddressItem/taxpayerAddress/city") or ""
+        street = _find_text(resp, "taxpayerData/taxpayerAddressList/taxpayerAddressItem/taxpayerAddress/streetName") or ""
+        pub = _find_text(resp, "taxpayerData/taxpayerAddressList/taxpayerAddressItem/taxpayerAddress/publicPlaceCategory") or ""
+        num = _find_text(resp, "taxpayerData/taxpayerAddressList/taxpayerAddressItem/taxpayerAddress/number") or ""
+        addr_line = " ".join(x for x in [zip_code, city, street, pub, num] if x).strip()
+
+        return {
+            "valid": True,
+            "env": self.env,
+            "tax_number_core": core,
+            "tax_number_full": full_tax,
+            "taxpayer_name": name,
+            "taxpayer_short_name": short_name,
+            "vat_code": vat_code,
+            "county_code": county_code,
+            "incorporation": incorp,
+            "postal_code": zip_code,
+            "city": city,
+            "address": addr_line,
+        }
+
+    def query_invoice_chain_digest(
+        self,
+        invoice_number: str,
+        direction: str,
+        supplier_tax_number: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """NAV 3.0 /queryInvoiceChainDigest – számla módosítási / sztornó lánc lekérdezése."""
+        if self.env == "demo":
+            return {
+                "env": "demo",
+                "invoice_number": invoice_number,
+                "direction": direction,
+                "elements": [
+                    {
+                        "invoice_number": invoice_number,
+                        "invoice_operation": "CREATE",
+                        "ins_date": _format_nav_timestamp(datetime.now(timezone.utc)),
+                        "transaction_id": "DEMO-CHAIN-0001",
+                        "original_request_version": "3.0",
+                    }
+                ],
+            }
+
+        self._require_credentials()
+        payload = build_query_invoice_chain_digest_xml(
+            login=self.login,
+            password=self.password,
+            tax_number=self.tax_number,
+            signature_key=self.signature_key,
+            invoice_number=invoice_number,
+            direction=direction,
+            supplier_tax_number=supplier_tax_number,
+        )
+        resp = self._post_xml("queryInvoiceChainDigest", payload)
+        elems = []
+        for node in resp.xpath(".//*[local-name()='invoiceChainElement']"):
+            elems.append(
+                {
+                    "invoice_number": _find_text(node, "invoiceChainDigest/invoiceNumber"),
+                    "invoice_operation": _find_text(node, "invoiceChainDigest/invoiceOperation"),
+                    "ins_date": _find_text(node, "invoiceChainDigest/insDate"),
+                    "transaction_id": _find_text(node, "invoiceChainDigest/transactionId"),
+                    "original_request_version": _find_text(node, "invoiceChainDigest/originalRequestVersion"),
+                }
+            )
+        return {
+            "env": self.env,
+            "invoice_number": invoice_number,
+            "direction": direction,
+            "elements": elems,
+        }
+
+    def query_invoice_check(
+        self,
+        invoice_number: str,
+        direction: str,
+        supplier_tax_number: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """NAV 3.0 /queryInvoiceCheck – számla meglétének ellenőrzése a NAV rendszerében."""
+        if self.env == "demo":
+            return {
+                "env": "demo",
+                "invoice_number": invoice_number,
+                "direction": direction,
+                "exists_in_nav": True,
+            }
+
+        self._require_credentials()
+        payload = build_query_invoice_check_xml(
+            login=self.login,
+            password=self.password,
+            tax_number=self.tax_number,
+            signature_key=self.signature_key,
+            invoice_number=invoice_number,
+            direction=direction,
+            supplier_tax_number=supplier_tax_number,
+        )
+        resp = self._post_xml("queryInvoiceCheck", payload)
+        exists = (_find_text(resp, "invoiceCheckResult") or "").lower() == "true"
+        return {
+            "env": self.env,
+            "invoice_number": invoice_number,
+            "direction": direction,
+            "exists_in_nav": exists,
+        }
 
     def fetch_invoices(
         self,
