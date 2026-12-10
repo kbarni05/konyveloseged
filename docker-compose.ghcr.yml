@@ -30,6 +30,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
       ADMIN_NAME: ${ADMIN_NAME:-Főkönyvelő}
       UPLOAD_DIR: /app/uploads
+      RLB_NAS_DIR: /mnt/rlb
       NAV_SOFTWARE_ID: ${NAV_SOFTWARE_ID:-HU1234567890123456}
       NAV_SOFTWARE_NAME: ${NAV_SOFTWARE_NAME:-KonyveloSeged}
       NAV_SOFTWARE_VERSION: ${NAV_SOFTWARE_VERSION:-1.0}
@@ -41,6 +42,7 @@ services:
       - "${BACKEND_PORT:-8000}:8000"
     volumes:
       - upload_data:/app/uploads
+      - ${RLB_NAS_HOST_PATH:-./rlb_nas}:/mnt/rlb:ro
 
   frontend:
     image: ghcr.io/kbarni05/konyveloseged-frontend:latest

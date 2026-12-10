@@ -176,3 +176,66 @@ def test_full_end_to_end_workflow(client: TestClient):
         assert "KSZLAKET.DBF" in names
         assert "rlb_import.csv" in names
         assert any(n.startswith("szamlakepek/") for n in names)
+
+    # 9. RLB DBF Schema Inspector (upload)
+    inspect_resp = client.post(
+        "/api/rlb/inspect/upload",
+        headers=headers,
+        files={"file": ("KSZLAKET.DBF", dbf_bytes, "application/octet-stream")},
+    )
+    assert inspect_resp.status_code == 200
+    insp = inspect_resp.json()
+    assert insp["encoding"] == "cp1250"
+    assert insp["record_count"] == 5
+    assert insp["diff_vs_kettos"]["missing_in_file"] == []
+    assert insp["diff_vs_kettos"]["extra_in_file"] == []
+
+    # 10. RLB DBF Import (reconciling existing NAV invoices)
+    imp_resp = client.post(
+        "/api/rlb/import/upload",
+        headers=headers,
+        data={"client_id": str(client_id), "default_direction": "OUTBOUND", "mark_as_booked": "true"},
+        files={"file": ("KSZLAKET.DBF", dbf_bytes, "application/octet-stream")},
+    )
+    assert imp_resp.status_code == 200
+    imp_data = imp_resp.json()
+    assert imp_data["matched_existing_count"] == 5
+    assert imp_data["created_count"] == 0
+
+    # 11. RLB NAS directory listing & NAS import
+    from app.config import settings
+
+    nas_tmp = "./test_rlb_nas"
+    os.makedirs(nas_tmp, exist_ok=True)
+    with open(os.path.join(nas_tmp, "VEVO_2026.DBF"), "wb") as f:
+        f.write(dbf_bytes)
+    old_nas_dir = settings.rlb_nas_dir
+    settings.rlb_nas_dir = nas_tmp
+    try:
+        nas_list = client.get("/api/rlb/nas/files", headers=headers)
+        assert nas_list.status_code == 200
+        assert any(item["filename"] == "VEVO_2026.DBF" for item in nas_list.json()["files"])
+
+        nas_insp = client.post(
+            "/api/rlb/inspect/nas",
+            headers=headers,
+            json={"relative_path": "VEVO_2026.DBF"},
+        )
+        assert nas_insp.status_code == 200
+        assert nas_insp.json()["record_count"] == 5
+
+        nas_imp = client.post(
+            "/api/rlb/import/nas",
+            headers=headers,
+            json={
+                "client_id": client_id,
+                "relative_path": "VEVO_2026.DBF",
+                "default_direction": "OUTBOUND",
+                "mark_as_booked": True,
+            },
+        )
+        assert nas_imp.status_code == 200
+        assert nas_imp.json()["matched_existing_count"] == 5
+    finally:
+        settings.rlb_nas_dir = old_nas_dir
+        shutil.rmtree(nas_tmp, ignore_errors=True)

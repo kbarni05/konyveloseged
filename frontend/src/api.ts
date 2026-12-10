@@ -105,6 +105,51 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  getRlbNasFiles: () =>
+    request<{
+      nas_dir: string;
+      available: boolean;
+      files: { relative_path: string; filename: string; size_bytes: number; modified_at: string }[];
+    }>("/api/rlb/nas/files"),
+  inspectRlbUpload: (form: FormData) =>
+    request<Record<string, unknown>>("/api/rlb/inspect/upload", {
+      method: "POST",
+      body: form,
+    }),
+  inspectRlbNas: (relative_path: string) =>
+    request<Record<string, unknown>>("/api/rlb/inspect/nas", {
+      method: "POST",
+      body: JSON.stringify({ relative_path }),
+    }),
+  importRlbUpload: (form: FormData) =>
+    request<{
+      filename: string;
+      total_records: number;
+      created_count: number;
+      matched_existing_count: number;
+      skipped_count: number;
+      message: string;
+    }>("/api/rlb/import/upload", {
+      method: "POST",
+      body: form,
+    }),
+  importRlbNas: (payload: {
+    client_id: number;
+    relative_path: string;
+    default_direction: string;
+    mark_as_booked: boolean;
+  }) =>
+    request<{
+      filename: string;
+      total_records: number;
+      created_count: number;
+      matched_existing_count: number;
+      skipped_count: number;
+      message: string;
+    }>("/api/rlb/import/nas", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   exportRlb: async (payload: Record<string, unknown>) => {
     const token = getToken();
     const res = await fetch("/api/rlb/export", {

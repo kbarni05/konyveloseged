@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     admin_name: str = "Főkönyvelő"
 
     upload_dir: str = "./uploads"
+    rlb_nas_dir: str = "/mnt/rlb"
 
     nav_software_id: str = "HU1234567890123456"
     nav_software_name: str = "KonyveloSeged"

@@ -1,7 +1,8 @@
 from datetime import date, datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -15,6 +16,12 @@ from app.services.rlb_exporter import (
     export_rlb_dbf_egyszeres,
     export_rlb_dbf_kettos,
     export_rlb_zip_bundle,
+)
+from app.services.rlb_importer import (
+    import_rlb_dbf_invoices,
+    inspect_dbf_schema,
+    list_nas_dbf_files,
+    resolve_nas_file,
 )
 
 router = APIRouter(tags=["Számlák és RLB export"])
@@ -176,3 +183,101 @@ def run_rlb_export(
         media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+class RlbNasInspectRequest(BaseModel):
+    relative_path: str
+
+
+class RlbNasImportRequest(BaseModel):
+    client_id: int
+    relative_path: str
+    default_direction: Literal["OUTBOUND", "INBOUND"] = "OUTBOUND"
+    mark_as_booked: bool = True
+
+
+@router.get("/api/rlb/nas/files")
+def get_rlb_nas_files(_: User = Depends(get_current_user)):
+    files = list_nas_dbf_files(settings.rlb_nas_dir)
+    return {
+        "nas_dir": settings.rlb_nas_dir,
+        "available": len(files) > 0,
+        "files": files,
+    }
+
+
+@router.post("/api/rlb/inspect/upload")
+def inspect_uploaded_rlb_dbf(
+    file: UploadFile = File(...),
+    _: User = Depends(get_current_user),
+):
+    data = file.file.read()
+    try:
+        return inspect_dbf_schema(data, filename=file.filename or "feltoltott.dbf")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/api/rlb/inspect/nas")
+def inspect_nas_rlb_dbf(
+    payload: RlbNasInspectRequest,
+    _: User = Depends(get_current_user),
+):
+    try:
+        path = resolve_nas_file(settings.rlb_nas_dir, payload.relative_path)
+        with open(path, "rb") as f:
+            data = f.read()
+        return inspect_dbf_schema(data, filename=payload.relative_path)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/api/rlb/import/upload")
+def import_uploaded_rlb_dbf(
+    client_id: int = Form(...),
+    default_direction: Literal["OUTBOUND", "INBOUND"] = Form("OUTBOUND"),
+    mark_as_booked: bool = Form(True),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    client = db.query(Client).filter(Client.id == client_id).first()
+    if not client:
+        raise HTTPException(status_code=404, detail="Ügyfél nem található.")
+    data = file.file.read()
+    try:
+        return import_rlb_dbf_invoices(
+            db=db,
+            client=client,
+            data=data,
+            filename=file.filename or "import.dbf",
+            default_direction=default_direction,
+            mark_as_booked=mark_as_booked,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/api/rlb/import/nas")
+def import_nas_rlb_dbf(
+    payload: RlbNasImportRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    client = db.query(Client).filter(Client.id == payload.client_id).first()
+    if not client:
+        raise HTTPException(status_code=404, detail="Ügyfél nem található.")
+    try:
+        path = resolve_nas_file(settings.rlb_nas_dir, payload.relative_path)
+        with open(path, "rb") as f:
+            data = f.read()
+        return import_rlb_dbf_invoices(
+            db=db,
+            client=client,
+            data=data,
+            filename=payload.relative_path,
+            default_direction=payload.default_direction,
+            mark_as_booked=payload.mark_as_booked,
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

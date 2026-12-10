@@ -28,7 +28,7 @@ function ProtectedLayout() {
     { to: "/clients", label: "Ügyfelek & NAV", icon: Building2 },
     { to: "/invoices", label: "Számlák", icon: FileText },
     { to: "/documents", label: "Bizonylatok", icon: FolderOpen },
-    { to: "/rlb-export", label: "RLB-60 Export", icon: Download },
+    { to: "/rlb-export", label: "RLB-60 Import / Export", icon: Download },
   ];
 
   const handleLogout = () => {
