@@ -142,12 +142,25 @@ def _decode_dbf_value(raw: bytes, field: DbfFieldSpec, encoding: str) -> Any:
         # Currency: 8-byte integer scaled by 10^4.
         return Decimal(struct.unpack("<q", raw[:8].ljust(8, b"\x00"))[0]) / Decimal(10000)
     if field.ftype in ("T", "@"):
-        # Julian day + milliseconds since midnight.
-        days, millis = struct.unpack("<ii", raw[:8].ljust(8, b"\x00"))
+        # Julian day + milliseconds since midnight. Anything that does not land
+        # in a plausible calendar range is treated as "no value" instead of
+        # poisoning the import (a live file produced year 11446 that way).
+        if field.length != 8 or len(raw) < 8:
+            return None
+        try:
+            days, millis = struct.unpack("<ii", raw[:8])
+        except struct.error:
+            return None
         if not days:
             return None
-        epoch = date(4713, 1, 1).toordinal() + days - 1
-        return datetime.fromordinal(epoch) + timedelta(milliseconds=millis)
+        try:
+            ordinal = date(4713, 1, 1).toordinal() + days - 1
+            value = datetime.fromordinal(ordinal) + timedelta(milliseconds=int(millis))
+        except (ValueError, OverflowError):
+            return None
+        if not (1900 <= value.year <= 2100):
+            return None
+        return value
     return raw.decode(encoding, errors="replace").strip()
 
 

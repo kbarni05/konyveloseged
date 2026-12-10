@@ -251,6 +251,16 @@ def test_i4_field_decodes_as_signed_integer():
     assert _decode_dbf_value(struct.pack("<i", -7), spec, "cp1250") == -7
 
 
+def test_datetime_field_rejects_implausible_julian_day():
+    """A junk Julian day must not raise; the live Vevoszal file hit year 11446."""
+    spec = DbfFieldSpec(name="FIDOPONT", ftype="T", length=8, decimals=0)
+    assert _decode_dbf_value(struct.pack("<ii", 0x7FFFFFFF, 0), spec, "cp1250") is None
+    assert _decode_dbf_value(b"\x00" * 8, spec, "cp1250") is None
+    # A real value still decodes: 2020-12-03 00:00:00.
+    julian = date(2020, 12, 3).toordinal() - date(4713, 1, 1).toordinal() + 1
+    assert _decode_dbf_value(struct.pack("<ii", julian, 0), spec, "cp1250") == datetime(2020, 12, 3)
+
+
 def test_import_maps_real_rlb_vevoszal_fields(client: TestClient):
     """The real RLB invoice file (Vevoszal.DBF) names its columns differently.
 
