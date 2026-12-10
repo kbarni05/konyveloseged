@@ -154,17 +154,38 @@ async def same_origin_guard(request, call_next):
         and request.url.path != "/api/auth/login"
     ):
         origin = request.headers.get("origin") or request.headers.get("referer") or ""
-        host = request.headers.get("host", "")
-        if origin:
-            origin_host = origin.split("//", 1)[-1].split("/", 1)[0]
-            if origin_host and host and origin_host != host:
-                from fastapi.responses import JSONResponse
-
-                return JSONResponse(status_code=403, content={"detail": "Érvénytelen kérés-forrás."})
-        else:
+        if not origin:
             from fastapi.responses import JSONResponse
 
             return JSONResponse(status_code=403, content={"detail": "Hiányzó Origin fejléc."})
+
+        # Csak a hosztnevet hasonlítjuk (séma és port nélkül): a TLS-t egy
+        # proxy végzi, ami a Host fejlécet port nélkül továbbítja ($host), ezért
+        # a szigorú "origin == Host" összevetés minden böngészős írást elutasított.
+        from urllib.parse import urlparse
+
+        def _hostname(value: str) -> str:
+            if not value:
+                return ""
+            parsed = urlparse(value if "//" in value else f"//{value}")
+            return (parsed.hostname or "").lower()
+
+        allowed_hosts = {
+            _hostname(request.headers.get("host", "")),
+            _hostname(request.headers.get("x-forwarded-host", "")),
+            _hostname(request.headers.get("x-real-host", "")),
+        }
+        for item in os.environ.get(
+            "ALLOWED_ORIGINS",
+            "https://10.8.0.50:8446,http://10.8.0.50:8080,https://10.8.0.50:8080",
+        ).split(","):
+            allowed_hosts.add(_hostname(item.strip()))
+        allowed_hosts.discard("")
+
+        if _hostname(origin) not in allowed_hosts:
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse(status_code=403, content={"detail": "Érvénytelen kérés-forrás."})
     return await call_next(request)
 
 app.include_router(auth.router)

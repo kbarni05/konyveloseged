@@ -502,6 +502,28 @@ def test_cookie_authenticated_write_requires_matching_origin(client: TestClient)
     client.cookies.clear()
 
 
+def test_proxy_forwarded_host_without_port_is_still_same_origin(client: TestClient):
+    """A TLS-t végző proxy port nélkül továbbítja a Host fejlécet.
+
+    Ilyenkor az Origin (https://host:8446) és a Host (host) szövegesen eltér, de
+    ugyanarról az originről van szó — ezt nem szabad elutasítani.
+    """
+    resp = client.post(
+        "/api/auth/login",
+        json={"email": "admin@konyveloseged.hu", "password": "admin1234"},
+    )
+    assert resp.status_code == 200
+    client.cookies.set("kg_session", resp.cookies.get("kg_session"))
+
+    ok = client.post(
+        "/api/clients",
+        json={"name": "Proxy Kft.", "tax_number": "55555555-5-55", "bookkeeping_type": "kettos"},
+        headers={"Origin": "http://testserver:8446", "Host": "testserver"},
+    )
+    assert ok.status_code == 201, ok.text
+    client.cookies.clear()
+
+
 def test_login_is_rate_limited_after_repeated_failures(client: TestClient):
     """Five bad passwords lock the IP+email pair for a while."""
     payload = {"email": "lockout-probe@example.com", "password": "wrong-password"}
