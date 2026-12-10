@@ -1,0 +1,178 @@
+import io
+import os
+import shutil
+import struct
+import zipfile
+from datetime import date, datetime, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+os.environ["DATABASE_URL"] = "sqlite:///./test_konyveloseged.db"
+os.environ["UPLOAD_DIR"] = "./test_uploads"
+
+from app.database import engine  # noqa: E402
+from app.main import app  # noqa: E402
+from app.services.nav_client import (  # noqa: E402
+    build_password_hash,
+    build_query_invoice_data_xml,
+    build_query_invoice_digest_xml,
+    build_request_signature,
+)
+
+
+@pytest.fixture(scope="module")
+def client():
+    if os.path.exists("test_konyveloseged.db"):
+        os.remove("test_konyveloseged.db")
+    with TestClient(app) as tc:
+        yield tc
+    engine.dispose()
+    if os.path.exists("test_konyveloseged.db"):
+        os.remove("test_konyveloseged.db")
+    if os.path.exists("test_uploads"):
+        shutil.rmtree("test_uploads", ignore_errors=True)
+
+
+def test_nav_30_signature_and_xml():
+    pw_hash = build_password_hash("TesztJelszo123")
+    assert len(pw_hash) == 128
+    assert pw_hash == pw_hash.upper()
+
+    ts = datetime(2026, 12, 10, 12, 34, 56, tzinfo=timezone.utc)
+    sig = build_request_signature("TSTKFT1222564", ts, "Elek65Titkos")
+    assert len(sig) == 128
+    assert sig == sig.upper()
+
+    digest_xml = build_query_invoice_digest_xml(
+        login="techuser",
+        password="secret",
+        tax_number="12345678-2-41",
+        signature_key="sigkey123",
+        direction="INBOUND",
+        date_from=date(2026, 11, 1),
+        date_to=date(2026, 11, 30),
+    )
+    assert b"QueryInvoiceDigestRequest" in digest_xml
+    assert b'cryptoType="SHA3-512"' in digest_xml
+    assert b'cryptoType="SHA-512"' in digest_xml
+    assert b"<common:taxNumber>12345678</common:taxNumber>" in digest_xml
+
+    data_xml = build_query_invoice_data_xml(
+        login="techuser",
+        password="secret",
+        tax_number="12345678",
+        signature_key="sigkey123",
+        invoice_number="SZLA-2026-001",
+        direction="INBOUND",
+        supplier_tax_number="87654321-2-41",
+    )
+    assert b"QueryInvoiceDataRequest" in data_xml
+    assert b"<supplierTaxNumber>87654321</supplierTaxNumber>" in data_xml
+
+
+def test_full_end_to_end_workflow(client: TestClient):
+    # 1. Login
+    resp = client.post(
+        "/api/auth/login",
+        json={"email": "admin@konyveloseged.hu", "password": "admin1234"},
+    )
+    assert resp.status_code == 200
+    token = resp.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 2. Seeded client exists
+    clients_resp = client.get("/api/clients", headers=headers)
+    assert clients_resp.status_code == 200
+    clients_list = clients_resp.json()
+    assert len(clients_list) >= 1
+    demo_client = clients_list[0]
+    client_id = demo_client["id"]
+    portal_token = demo_client["portal_token"]
+
+    # 3. NAV 3.0 Demo Sync
+    sync_resp = client.post(
+        f"/api/clients/{client_id}/nav-sync",
+        headers=headers,
+        json={"date_from": "2026-11-01", "date_to": "2026-12-10", "direction": "BOTH"},
+    )
+    assert sync_resp.status_code == 200
+    sync_data = sync_resp.json()
+    assert sync_data["created_count"] == 5
+
+    # 4. List invoices & verify XML endpoint
+    inv_resp = client.get(f"/api/invoices?client_id={client_id}", headers=headers)
+    assert inv_resp.status_code == 200
+    invoices = inv_resp.json()
+    assert len(invoices) == 5
+    first_inv = invoices[0]
+
+    xml_resp = client.get(f"/api/invoices/{first_inv['id']}/xml", headers=headers)
+    assert xml_resp.status_code == 200
+    assert b"InvoiceData" in xml_resp.content
+
+    # 5. Client Portal overview & auto-pairing upload
+    portal_resp = client.get(f"/api/portal/{portal_token}")
+    assert portal_resp.status_code == 200
+    assert len(portal_resp.json()["missing_invoices"]) == 5
+
+    upload_resp = client.post(
+        f"/api/portal/{portal_token}/upload",
+        data={"category": "szamla_kep"},
+        files={"file": (f"{first_inv['invoice_number']}.pdf", b"%PDF-1.4 dummy", "application/pdf")},
+    )
+    assert upload_resp.status_code == 201
+    assert upload_resp.json()["paired_invoice_number"] == first_inv["invoice_number"]
+
+    # 6. RLB-60 Kettős DBF Export (KSZLAKET.DBF)
+    dbf_resp = client.post(
+        "/api/rlb/export",
+        headers=headers,
+        json={
+            "client_id": client_id,
+            "direction": "BOTH",
+            "format": "dbf_kettos",
+            "mark_as_exported": False,
+        },
+    )
+    assert dbf_resp.status_code == 200
+    dbf_bytes = dbf_resp.content
+    assert dbf_bytes[0] == 0x03  # dBase III+
+    assert dbf_bytes[29] == 0xC8  # Windows-1250 codepage
+    num_records = struct.unpack("<I", dbf_bytes[4:8])[0]
+    assert num_records == 5
+
+    # 7. RLB-60 CSV Export
+    csv_resp = client.post(
+        "/api/rlb/export",
+        headers=headers,
+        json={
+            "client_id": client_id,
+            "direction": "BOTH",
+            "format": "csv",
+            "csv_encoding": "cp1250",
+            "mark_as_exported": False,
+        },
+    )
+    assert csv_resp.status_code == 200
+    csv_text = csv_resp.content.decode("cp1250")
+    assert "SZLASZAM;IRANY;KELT;" in csv_text
+    assert first_inv["invoice_number"] in csv_text
+
+    # 8. RLB ZIP Bundle with paired PDF
+    zip_resp = client.post(
+        "/api/rlb/export",
+        headers=headers,
+        json={
+            "client_id": client_id,
+            "direction": "BOTH",
+            "format": "zip_bundle",
+            "mark_as_exported": True,
+        },
+    )
+    assert zip_resp.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(zip_resp.content)) as zf:
+        names = zf.namelist()
+        assert "KSZLAKET.DBF" in names
+        assert "rlb_import.csv" in names
+        assert any(n.startswith("szamlakepek/") for n in names)
