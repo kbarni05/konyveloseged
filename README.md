@@ -28,6 +28,16 @@ Az **ugyfelseged.hu** mintájára készült, önállóan futtatható (self-hoste
 
 ## Indítás Dockerrel (ajánlott)
 
+### 1. Előre buildelt GitHub Docker image-ekkel (GHCR – klónozás nélkül)
+```bash
+curl -O https://raw.githubusercontent.com/kbarni05/konyveloseged/main/docker-compose.ghcr.yml
+docker compose -f docker-compose.ghcr.yml up -d
+```
+Elérhető image-ek:
+- `ghcr.io/kbarni05/konyveloseged-backend:latest`
+- `ghcr.io/kbarni05/konyveloseged-frontend:latest`
+
+### 2. Helyi builddel (forráskódból)
 1. Másold le a környezeti változók mintafájlját:
    ```bash
    cp .env.example .env

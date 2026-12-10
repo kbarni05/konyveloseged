@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: konyveloseged-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-konyveloseged}
+      POSTGRES_USER: ${POSTGRES_USER:-konyveloseged}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-konyveloseged_titkos}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-konyveloseged} -d ${POSTGRES_DB:-konyveloseged}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: ghcr.io/kbarni05/konyveloseged-backend:latest
+    container_name: konyveloseged-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-konyveloseged}:${POSTGRES_PASSWORD:-konyveloseged_titkos}@db:5432/${POSTGRES_DB:-konyveloseged}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:-valtoztasd-meg-eles-kornyezetben-legalabb-32-karakter}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@konyveloseged.hu}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
+      ADMIN_NAME: ${ADMIN_NAME:-Főkönyvelő}
+      UPLOAD_DIR: /app/uploads
+      NAV_SOFTWARE_ID: ${NAV_SOFTWARE_ID:-HU1234567890123456}
+      NAV_SOFTWARE_NAME: ${NAV_SOFTWARE_NAME:-KonyveloSeged}
+      NAV_SOFTWARE_VERSION: ${NAV_SOFTWARE_VERSION:-1.0}
+      NAV_SOFTWARE_DEV_NAME: ${NAV_SOFTWARE_DEV_NAME:-KonyveloSeged Fejleszto}
+      NAV_SOFTWARE_DEV_CONTACT: ${NAV_SOFTWARE_DEV_CONTACT:-info@konyveloseged.hu}
+      NAV_SOFTWARE_DEV_COUNTRY: ${NAV_SOFTWARE_DEV_COUNTRY:-HU}
+      NAV_SOFTWARE_DEV_TAX_NUMBER: ${NAV_SOFTWARE_DEV_TAX_NUMBER:-12345678}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - upload_data:/app/uploads
+
+  frontend:
+    image: ghcr.io/kbarni05/konyveloseged-frontend:latest
+    container_name: konyveloseged-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+
+volumes:
+  pg_data:
+  upload_data:
