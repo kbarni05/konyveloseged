@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.models import Client, Message, TaskItem, User
-from app.routers import auth, clients, closing, documents, invoices, portal, tasks
+from app.routers import auth, clients, closing, documents, invoices, portal, publish, tasks
 from app.security import hash_password
 
 
@@ -189,6 +189,7 @@ async def same_origin_guard(request, call_next):
     return await call_next(request)
 
 app.include_router(auth.router)
+app.include_router(publish.router)
 app.include_router(clients.router)
 app.include_router(closing.router)
 app.include_router(tasks.router)

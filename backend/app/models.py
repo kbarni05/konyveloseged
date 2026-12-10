@@ -44,6 +44,8 @@ class Client(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     tax_number: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    # A bankkivonat alapján történő azonosításhoz (normalizált: csak számjegyek).
+    bank_account: Mapped[Optional[str]] = mapped_column(String(64), index=True, unique=True, nullable=True)
     eu_vat_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     address: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     contact_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

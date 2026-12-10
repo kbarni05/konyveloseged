@@ -231,6 +231,8 @@ def parse_bank_pdf(data: bytes, bank_hint: str = "") -> dict[str, Any]:
         detected_bank = "OTP Bank (PDF)"
     elif "k&h" in low:
         detected_bank = "K&H Bank (PDF)"
+    elif "raiffeisen" in low:
+        detected_bank = "Raiffeisen (PDF)"
     elif "erste" in low:
         detected_bank = "Erste Bank (PDF)"
 

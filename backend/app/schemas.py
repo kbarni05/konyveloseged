@@ -20,6 +20,7 @@ class LoginRequest(BaseModel):
 class ClientBase(BaseModel):
     name: str = Field(..., min_length=2, max_length=255)
     tax_number: str = Field(..., min_length=8, max_length=32)
+    bank_account: Optional[str] = Field(default=None, max_length=64)
     eu_vat_number: Optional[str] = None
     address: Optional[str] = None
     contact_name: Optional[str] = None
@@ -177,6 +178,7 @@ class DashboardStats(BaseModel):
 class PortalOverview(BaseModel):
     client_name: str
     tax_number: str
+    bank_account: Optional[str] = None
     bookkeeping_type: str
     upload_email: str = ""
     missing_invoices: list[InvoiceOut]
