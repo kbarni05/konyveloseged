@@ -658,3 +658,21 @@ def test_exported_dbf_can_be_read_back_by_the_importer(client: TestClient):
     assert row["BIZSZAM"].strip() == "2026/00042"
     assert int(float(row["BRUTTOSSZ"])) == 127000
     assert row["STATUSZ"].strip() == "V"
+
+
+def test_otp_style_pdf_blob_is_split_into_transactions():
+    """Folyó szövegű (OTP) kivonat: dátum/összeg párokból bontunk tételt."""
+    from app.services.bank_parser import _parse_pdf_blob
+
+    blob = (
+        "5415069045 2026.01.05. K£rtyatranzakcië -500.000,00"
+        "2026.01.05. Referencia: 214T 500.000,00 HUF Kp felv©t"
+        "5415069061 2026.01.06. ADtutalADs +250.000,00"
+        "2026.01.06. Referencia: 215T 250.000,00 HUF Utal"
+    )
+    rows = _parse_pdf_blob(blob)
+    assert len(rows) == 2
+    assert rows[0][0] == "2026.01.05"
+    assert rows[0][1] == "Kártyatranzakció"
+    assert str(rows[0][2]) == "-500000.00"
+    assert str(rows[1][2]) == "250000.00"

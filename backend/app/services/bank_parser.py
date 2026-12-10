@@ -183,6 +183,39 @@ PDF_LINE_RE = re.compile(
 )
 
 
+
+# Az OTP PDF-jei beágyazott betűkészlettel készülnek, ezért a szövegkinyerés
+# elrontja az ékezetes betűket (K£rtyatranzakcië -> Kártyatranzakció). A számok
+# és a dátumok viszont helyesek, ezért a tételeket ezek alapján bontjuk ki.
+_OTP_MOJIBAKE = str.maketrans({"©": "é", "½": "é", "ë": "ó", "£": "á", "¶": "Á", "¨": "ö", "¼": "ü", "µ": "ű"})
+
+
+def _parse_pdf_blob(text: str) -> list[tuple[str, str, Decimal]]:
+    """Tételek kinyerése folyó szövegű PDF-ből (OTP-stílus).
+
+    A kivonat szövege egyetlen folyamban jön, ezben a sor-alapú minta nem
+    talál semmit. A dátumok viszont tagolják: minden tételnél a könyvelési dátum
+    után jön a leírás, majd az előjeles összeg.
+    """
+    rows: list[tuple[str, str, Decimal]] = []
+    parts = re.split(r"(\d{4}\.\d{2}\.\d{2}\.)", text)
+    for i in range(1, len(parts) - 1, 2):
+        date_raw, body = parts[i], parts[i + 1].strip()
+        # Az értéknapos blokk a "Referencia:"-szal kezdődik és ugyanazt az
+        # összeget ismétli — azt kihagyjuk, különben duplán számolnánk.
+        if body.startswith("Referencia:"):
+            continue
+        m = re.search(r"([+-]?\s*\d[\d\s.]*,\d{2})\s*$", body)
+        if not m:
+            continue
+        amount = _clean_amount(m.group(1))
+        desc = body[: m.start()].strip().translate(_OTP_MOJIBAKE)
+        if not desc:
+            continue
+        rows.append((_normalize_date(date_raw), desc, amount))
+    return rows
+
+
 def parse_bank_pdf(data: bytes, bank_hint: str = "") -> dict[str, Any]:
     """PDF bankkivonat szöveg alapú tétel-kinyerése (OTP, Wise, Revolut, stb.)."""
     reader = PdfReader(io.BytesIO(data))
@@ -230,6 +263,24 @@ def parse_bank_pdf(data: bytes, bank_hint: str = "") -> dict[str, Any]:
                 direction=direction,
             )
         )
+
+    if not txs:
+        # Folyó szövegű (OTP-szerű) kivonat: a dátum/összeg párokból bontjuk ki.
+        for dt, desc, amt in _parse_pdf_blob(full_text):
+            if amt >= 0:
+                total_credit += amt
+            else:
+                total_debit += abs(amt)
+            txs.append(
+                BankTransaction(
+                    booking_date=dt,
+                    partner=desc[:60],
+                    description=desc[:140],
+                    amount=amt,
+                    currency="HUF",
+                    direction="J" if amt >= 0 else "T",
+                )
+            )
 
     return {
         "detected_bank": detected_bank,
