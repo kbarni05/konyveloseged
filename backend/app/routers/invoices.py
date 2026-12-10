@@ -300,7 +300,7 @@ def run_rlb_export(
 
     if payload.format == "dbf_kettos":
         content = export_rlb_dbf_kettos(invoices)
-        filename = "KSZLAKET.DBF"
+        filename = "Vevoszal.DBF"
         media_type = "application/octet-stream"
     elif payload.format == "dbf_egyszeres":
         content = export_rlb_dbf_egyszeres(invoices)

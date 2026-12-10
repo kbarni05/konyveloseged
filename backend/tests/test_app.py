@@ -140,7 +140,7 @@ def test_full_end_to_end_workflow(client: TestClient):
     )
     assert dbf_resp.status_code == 200
     dbf_bytes = dbf_resp.content
-    assert dbf_bytes[0] == 0x03  # dBase III+
+    assert dbf_bytes[0] == 0x30  # Visual FoxPro, ahogy a valódi RLB-fájlok
     assert dbf_bytes[29] == 0xC8  # Windows-1250 codepage
     num_records = struct.unpack("<I", dbf_bytes[4:8])[0]
     assert num_records == 5
@@ -176,7 +176,7 @@ def test_full_end_to_end_workflow(client: TestClient):
     assert zip_resp.status_code == 200
     with zipfile.ZipFile(io.BytesIO(zip_resp.content)) as zf:
         names = zf.namelist()
-        assert "KSZLAKET.DBF" in names
+        assert "Vevoszal.DBF" in names
         assert "rlb_import.csv" in names
         assert any(n.startswith("szamlakepek/") for n in names)
 
@@ -536,3 +536,103 @@ def test_state_changing_actions_are_audited(client: TestClient):
         assert any(row.actor == "admin@konyveloseged.hu" for row in rows)
     finally:
         db.close()
+
+
+REAL_VEVOSZAL_LAYOUT = [
+    ("SORSZAM", "C", 16), ("STATUSZ", "C", 1), ("VSZFSZ", "C", 8), ("KELT", "D", 8),
+    ("TELJ", "D", 8), ("AFAESED", "D", 8), ("FIZHAT", "D", 8), ("FIZMOD", "N", 1),
+    ("MSZ", "C", 10), ("BIZSZAM", "C", 50), ("PARTKOD", "N", 7), ("PARTNEV", "C", 60),
+    ("MEGJEGYZES", "C", 40), ("NETTOSSZ", "N", 12), ("AFAOSSZ", "N", 12),
+    ("BRUTTOSSZ", "N", 12), ("REND", "L", 1), ("RENDEZVE", "N", 12),
+    ("UTRENDDAT", "D", 8), ("RSORSZAM", "C", 16), ("CSAKPU", "L", 1),
+    ("EIDOSZAK", "L", 1), ("DEVIZA", "L", 1), ("PUAFA", "L", 1),
+    ("ARFOLYAM", "N", 12), ("ERTEK", "N", 12), ("DEVNEM", "C", 3),
+    ("DEVREND", "N", 12), ("AKTREND", "N", 12), ("DEVAKTREND", "N", 12),
+    ("ELTEROAFA", "L", 1), ("KIVALASZT", "L", 1), ("GUID", "C", 32),
+    ("TETAFA", "L", 1), ("KORREKCIO", "L", 1), ("EBIZSZAM", "C", 50),
+    ("EKELTE", "D", 8), ("ETELJ", "D", 8), ("ENETTO", "N", 12), ("EAFA", "N", 12),
+    ("TAFAELTER", "L", 1), ("TAFAOSSZ", "N", 12), ("TALAP", "N", 12),
+    ("TELJTET", "D", 8), ("CBID", "I", 4), ("KONYVDAT", "T", 8),
+    ("SZOVEG", "C", 254), ("VEGSZAMLA", "L", 1), ("VEGSZNETTO", "N", 12),
+    ("VEGSZAFA", "N", 12), ("IELHAT", "L", 1),
+]
+
+
+def test_export_dbf_matches_the_real_vevoszal_structure():
+    """The exported file must be byte-layout compatible with RLB's Vevoszal.DBF."""
+    from app.services.rlb_exporter import export_rlb_dbf_kettos
+
+    data = export_rlb_dbf_kettos([])
+    header = data[:32]
+    header_len = int.from_bytes(header[8:10], "little")
+    record_len = int.from_bytes(header[10:12], "little")
+    assert header[29] == 0xC8, "cp1250 language driver expected"
+    # A valódi RLB-fájlok Visual FoxPro 0x30-asak, 263 bájtos backlinkkel a
+    # "kettos.dbc" konténerhez kötve; a fejléc- és rekordhossz ugyanaz.
+    assert header[0] == 0x30, "Visual FoxPro table expected"
+    assert header_len == 1928 and record_len == 817
+    assert data[1665:1675] == b"kettos.dbc"
+
+    fields, offset = [], 32
+    while offset < header_len - 1:
+        desc = data[offset : offset + 32]
+        if desc[:1] == b"\x0d":
+            break
+        name = desc[:11].split(b"\x00")[0].decode("ascii")
+        fields.append((name, desc[11:12].decode("ascii"), desc[16], desc[17]))
+        offset += 32
+
+    assert [(n, t, ln) for n, t, ln, _ in fields] == REAL_VEVOSZAL_LAYOUT
+    assert record_len == 1 + sum(f[2] for f in fields)
+
+
+def test_exported_dbf_can_be_read_back_by_the_importer(client: TestClient):
+    """Export -> import round trip keeps the invoice number and the amounts."""
+    from app.services.rlb_exporter import export_rlb_dbf_kettos
+    from app.services.rlb_importer import read_dbf_bytes
+
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "admin@konyveloseged.hu", "password": "admin1234"},
+    )
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    created = client.post(
+        "/api/clients",
+        headers=headers,
+        json={"name": "Kör Kft.", "tax_number": "44444444-4-44", "bookkeeping_type": "kettos"},
+    )
+    client_id = created.json()["id"]
+    inv = client.post(
+        "/api/invoices/manual",
+        headers=headers,
+        json={
+            "client_id": client_id,
+            "direction": "OUTBOUND",
+            "invoice_number": "2026/00042",
+            "partner_name": "Kör Kft.",
+            "issue_date": "2026-03-04",
+            "delivery_date": "2026-03-04",
+            "payment_due_date": "2026-03-18",
+            "currency": "HUF",
+            "net_amount": 100000,
+            "vat_amount": 27000,
+            "gross_amount": 127000,
+            "vat_rate": "27",
+        },
+    )
+    assert inv.status_code == 201, inv.text
+
+    res = client.post(
+        "/api/rlb/export",
+        headers=headers,
+        json={"client_id": client_id, "format": "dbf_kettos"},
+    )
+    assert res.status_code == 200, res.text
+    assert "attachment" in res.headers.get("content-disposition", "")
+
+    parsed = read_dbf_bytes(res.content)
+    assert parsed.num_records == 1
+    row = parsed.records[0]
+    assert row["BIZSZAM"].strip() == "2026/00042"
+    assert int(float(row["BRUTTOSSZ"])) == 127000
+    assert row["STATUSZ"].strip() == "V"

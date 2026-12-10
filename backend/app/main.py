@@ -12,6 +12,31 @@ from app.routers import auth, clients, closing, documents, invoices, portal, tas
 from app.security import hash_password
 
 
+def run_migrations() -> None:
+    """Sémafrissítés Alembic-kel, a meglévő adatbázis megtartásával.
+
+    Két eset van:
+      * üres adatbázis  -> a baseline revízió létrehozza a táblákat;
+      * már létező séma -> a verziótábla hiányzik, ezért előbb „stamp head”
+        történik (nem futtatunk újra létrehozást), utána jönnek az új revíziók.
+    Így egy régi, create_all-lal készült telepítés is átveszi a migrációs rendszert.
+    """
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import inspect
+
+    base_dir = Path(__file__).resolve().parents[1]
+    config = Config(str(base_dir / "alembic.ini"))
+    config.set_main_option("script_location", str(base_dir / "migrations"))
+
+    tables = set(inspect(engine).get_table_names())
+    if "alembic_version" not in tables and "users" in tables:
+        command.stamp(config, "head")
+    command.upgrade(config, "head")
+
+
 def _seed_initial_data() -> None:
     db = SessionLocal()
     try:
@@ -78,7 +103,7 @@ def _seed_initial_data() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     os.makedirs(settings.upload_dir, exist_ok=True)
-    Base.metadata.create_all(bind=engine)
+    run_migrations()
     _seed_initial_data()
     yield
 
