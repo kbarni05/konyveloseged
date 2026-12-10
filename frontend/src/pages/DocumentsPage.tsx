@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Download, FileCheck2, FileSpreadsheet, Landmark, Trash2, Upload, X } from "lucide-react";
 import { api } from "../api";
 import { Client, DocumentItem } from "../types";
+import PublishDialog from "../components/PublishDialog";
 
 const CATEGORY_LABELS: Record<string, string> = {
   szamla_kep: "Számlakép (PDF/fotó)",
@@ -38,6 +39,8 @@ export default function DocumentsPage() {
   const [bankSource, setBankSource] = useState("");
   const [notes, setNotes] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [publishDoc, setPublishDoc] = useState<DocumentItem | null>(null);
+  const [publishInfo, setPublishInfo] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [bankPreview, setBankPreview] = useState<ParsedBankResult | null>(null);
@@ -240,6 +243,15 @@ export default function DocumentsPage() {
                         <Landmark className="w-3.5 h-3.5" /> Feldolgozás
                       </button>
                     )}
+                    {d.category === "bankkivonat" && (
+                      <button
+                        onClick={() => setPublishDoc(d)}
+                        className="p-1.5 text-slate-500 hover:text-emerald-600 rounded"
+                        title="Jóváhagyás és áthelyezés az RLB mappába"
+                      >
+                        <FileCheck2 className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       onClick={() =>
                         api.downloadProtected(`/api/documents/${d.id}/download`, d.original_filename)
@@ -368,6 +380,25 @@ export default function DocumentsPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {publishDoc && (
+        <PublishDialog
+          documentId={publishDoc.id}
+          filename={publishDoc.original_filename}
+          clients={clients}
+          onClose={() => setPublishDoc(null)}
+          onDone={(path) => {
+            setPublishDoc(null);
+            setPublishInfo(`Áthelyezve: ${path}`);
+            load();
+          }}
+        />
+      )}
+      {publishInfo && (
+        <div className="fixed bottom-4 right-4 z-50 rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white shadow-lg">
+          {publishInfo}
         </div>
       )}
     </div>

@@ -226,6 +226,17 @@ export const api = {
       body: form,
     }),
   deleteDocument: (id: number) => request<void>(`/api/documents/${id}`, { method: "DELETE" }),
+  suggestClient: (id: number) =>
+    request<{
+      identity: { owner_name?: string | null; account?: string | null; period?: string | null };
+      match: { client_id: number; client_name: string; reason: string } | null;
+      reason: string;
+    }>(`/api/documents/${id}/suggest-client`),
+  publishDocument: (id: number, payload: Record<string, unknown>) =>
+    request<{ path: string; client_name: string; identified: boolean }>(
+      `/api/documents/${id}/publish`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
   previewRlb: (payload: Record<string, unknown>) =>
     request<import("./types").Invoice[]>("/api/rlb/preview", {
       method: "POST",
