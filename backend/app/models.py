@@ -203,3 +203,18 @@ class TaskItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     client: Mapped["Client"] = relationship("Client", back_populates="tasks")
+
+
+class AuditLog(Base):
+    """Minden állapotváltoztató művelet nyoma (ki, mit, mikor, melyik objektumon)."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    actor: Mapped[str] = mapped_column(String(255), nullable=False, default="system")
+    action: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    object_type: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    object_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)

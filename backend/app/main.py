@@ -92,11 +92,55 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    # A böngésző ugyanarról az originről szolgálja ki az SPA-t (nginx), ezért a
+    # lista szűk. A '*' + allow_credentials kombináció érvénytelen és veszélyes
+    # volt: bármely oldal hívhatta volna az API-t a felhasználó nevében.
+    allow_origins=[
+        origin.strip()
+        for origin in os.environ.get(
+            "ALLOWED_ORIGINS",
+            "https://10.8.0.50:8446,http://10.8.0.50:8080,https://10.8.0.50:8080",
+        ).split(",")
+        if origin.strip()
+    ],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.middleware("http")
+async def same_origin_guard(request, call_next):
+    """CSRF-védelem a süti-alapú munkamenethez.
+
+    Ha a kérés HttpOnly sütivel hitelesít (nem Authorization fejléccel), akkor
+    minden módosító kérésnek ugyanarról az originről kell jönnie. A fejléces
+    (CLI) hívásokat ez nem érinti, mert azok nem küldenek sütit.
+    """
+    if (
+        request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and request.cookies.get("kg_session")
+        and not request.headers.get("authorization")
+        # A nyilvános ügyfélportál tokenes (nem sütis) hitelesítésű, ezért ott a
+        # böngésző nem küld feltétlenül Origin fejlécet — ezt a felületet nem
+        # érintheti a süti-alapú CSRF-védelem. A belépés pedig épp sütit hoz
+        # létre, tehát egy korábbi süti jelenléte nem utal csalásra.
+        and not request.url.path.startswith("/api/portal/")
+        and request.url.path != "/api/auth/login"
+    ):
+        origin = request.headers.get("origin") or request.headers.get("referer") or ""
+        host = request.headers.get("host", "")
+        if origin:
+            origin_host = origin.split("//", 1)[-1].split("/", 1)[0]
+            if origin_host and host and origin_host != host:
+                from fastapi.responses import JSONResponse
+
+                return JSONResponse(status_code=403, content={"detail": "Érvénytelen kérés-forrás."})
+        else:
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse(status_code=403, content={"detail": "Hiányzó Origin fejléc."})
+    return await call_next(request)
 
 app.include_router(auth.router)
 app.include_router(clients.router)

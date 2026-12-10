@@ -457,3 +457,82 @@ def test_import_maps_real_rlb_vevoszal_fields(client: TestClient):
     assert Decimal(str(row["vat_amount"])) == Decimal("27000")
     assert Decimal(str(row["gross_amount"])) == Decimal("127000")
     assert row["direction"] == "OUTBOUND"
+
+
+def test_login_sets_httponly_cookie_and_cookie_authenticates(client: TestClient):
+    """A token must live in an HttpOnly cookie, not in localStorage."""
+    resp = client.post(
+        "/api/auth/login",
+        json={"email": "admin@konyveloseged.hu", "password": "admin1234"},
+    )
+    assert resp.status_code == 200
+    cookie_header = resp.headers.get("set-cookie", "")
+    assert "kg_session=" in cookie_header
+    assert "HttpOnly" in cookie_header
+
+    client.cookies.set("kg_session", resp.cookies.get("kg_session"))
+    me = client.get("/api/auth/me")
+    assert me.status_code == 200
+    assert me.json()["email"] == "admin@konyveloseged.hu"
+    client.cookies.clear()
+
+
+def test_cookie_authenticated_write_requires_matching_origin(client: TestClient):
+    """CSRF guard: a cookie-authenticated POST from a foreign origin is refused."""
+    resp = client.post(
+        "/api/auth/login",
+        json={"email": "admin@konyveloseged.hu", "password": "admin1234"},
+    )
+    assert resp.status_code == 200
+    client.cookies.set("kg_session", resp.cookies.get("kg_session"))
+
+    blocked = client.post(
+        "/api/clients",
+        json={"name": "Csaló Kft.", "tax_number": "11111111-1-11", "bookkeeping_type": "kettos"},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert blocked.status_code == 403
+
+    allowed = client.post(
+        "/api/clients",
+        json={"name": "Rendben Kft.", "tax_number": "22222222-2-22", "bookkeeping_type": "kettos"},
+        headers={"Origin": "http://testserver"},
+    )
+    assert allowed.status_code == 201
+    client.cookies.clear()
+
+
+def test_login_is_rate_limited_after_repeated_failures(client: TestClient):
+    """Five bad passwords lock the IP+email pair for a while."""
+    payload = {"email": "lockout-probe@example.com", "password": "wrong-password"}
+    codes = [client.post("/api/auth/login", json=payload).status_code for _ in range(5)]
+    assert codes == [401, 401, 401, 401, 401]
+    blocked = client.post("/api/auth/login", json=payload)
+    assert blocked.status_code == 429
+    assert "Retry-After" in blocked.headers
+
+
+def test_state_changing_actions_are_audited(client: TestClient):
+    """Every important write leaves an audit row with the actor."""
+    from app.database import SessionLocal
+    from app.models import AuditLog
+
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "admin@konyveloseged.hu", "password": "admin1234"},
+    )
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    created = client.post(
+        "/api/clients",
+        headers=headers,
+        json={"name": "Audit Kft.", "tax_number": "33333333-3-33", "bookkeeping_type": "kettos"},
+    )
+    assert created.status_code == 201
+
+    db = SessionLocal()
+    try:
+        rows = db.query(AuditLog).filter(AuditLog.action == "client_created").all()
+        assert rows, "no audit row for client_created"
+        assert any(row.actor == "admin@konyveloseged.hu" for row in rows)
+    finally:
+        db.close()

@@ -1,30 +1,34 @@
-const TOKEN_KEY = "konyveloseged_token";
+// A munkamenet HttpOnly sütiben él (a backend állítja be), ezért a böngésző
+// JavaScriptje nem látja és nem is tárolhatja a tokent. A localStorage-alapú
+// tárolás XSS esetén ellopható volt; ez a váltás azt szünteti meg.
+// A régi hívási felület megmarad, hogy a lapok ne törjenek el.
+let sessionActive = false;
 
 export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return null;
 }
 
-export function setToken(token: string) {
-  localStorage.setItem(TOKEN_KEY, token);
+export function setToken(_token: string) {
+  sessionActive = true;
 }
 
 export function clearToken() {
-  localStorage.removeItem(TOKEN_KEY);
+  sessionActive = false;
+}
+
+export function isSessionActive(): boolean {
+  return sessionActive;
 }
 
 async function request<T>(path: string, options: RequestInit = {}, auth = true): Promise<T> {
   const headers = new Headers(options.headers || {});
-  if (auth) {
-    const token = getToken();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-  }
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(path, { ...options, headers, credentials: "include" });
   if (res.status === 401 && auth) {
-    clearToken();
+    sessionActive = false;
     window.location.href = "/login";
     throw new Error("Munkamenet lejárt");
   }
@@ -50,6 +54,7 @@ export const api = {
       false
     ),
   me: () => request<{ id: number; email: string; full_name: string }>("/api/auth/me"),
+  logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
   dashboard: () => request<import("./types").DashboardStats>("/api/dashboard"),
   listClients: () => request<import("./types").Client[]>("/api/clients"),
   createClient: (data: Record<string, unknown>) =>
@@ -272,14 +277,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   exportRlb: async (payload: Record<string, unknown>) => {
-    const token = getToken();
     const res = await fetch("/api/rlb/export", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      credentials: "include",
     });
     if (!res.ok) {
       let msg = "RLB export sikertelen";
@@ -305,10 +307,7 @@ export const api = {
     URL.revokeObjectURL(url);
   },
   downloadProtected: async (url: string, fallbackName: string) => {
-    const token = getToken();
-    const res = await fetch(url, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
+    const res = await fetch(url, { credentials: "include" });
     if (!res.ok) throw new Error("Letöltés sikertelen");
     const blob = await res.blob();
     const objUrl = URL.createObjectURL(blob);

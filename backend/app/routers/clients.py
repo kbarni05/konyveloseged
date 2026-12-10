@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app import audit
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import Client, Document, Invoice, Message, User
@@ -136,7 +137,7 @@ def list_clients(
 def create_client(
     payload: ClientCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     client = Client(
         name=payload.name.strip(),
@@ -156,6 +157,14 @@ def create_client(
     db.add(client)
     db.commit()
     db.refresh(client)
+    audit.record(
+        db,
+        action="client_created",
+        actor=current_user.email,
+        object_type="client",
+        object_id=client.id,
+        detail={"name": client.name, "tax_number": client.tax_number},
+    )
     return _client_to_out(db, client)
 
 
@@ -164,7 +173,7 @@ def update_client(
     client_id: int,
     payload: ClientUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     client = db.query(Client).filter(Client.id == client_id).first()
     if not client:
@@ -195,6 +204,14 @@ def update_client(
 
     db.commit()
     db.refresh(client)
+    audit.record(
+        db,
+        action="client_updated",
+        actor=current_user.email,
+        object_type="client",
+        object_id=client.id,
+        detail={"fields": sorted(data.keys())},
+    )
     return _client_to_out(db, client)
 
 
@@ -202,13 +219,22 @@ def update_client(
 def delete_client(
     client_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     client = db.query(Client).filter(Client.id == client_id).first()
     if not client:
         raise HTTPException(status_code=404, detail="Ügyfél nem található.")
+    name = client.name
     db.delete(client)
     db.commit()
+    audit.record(
+        db,
+        action="client_deleted",
+        actor=current_user.email,
+        object_type="client",
+        object_id=str(client_id),
+        detail={"name": name},
+    )
 
 
 @router.post("/api/clients/{client_id}/nav-sync", response_model=NavSyncResponse)

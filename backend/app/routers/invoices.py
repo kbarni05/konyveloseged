@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app import audit
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import Client, Document, Invoice, User
@@ -387,14 +388,14 @@ def import_uploaded_rlb_dbf(
     mark_as_booked: bool = Form(True),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     client = db.query(Client).filter(Client.id == client_id).first()
     if not client:
         raise HTTPException(status_code=404, detail="Ügyfél nem található.")
     data = file.file.read()
     try:
-        return import_rlb_dbf_invoices(
+        result = import_rlb_dbf_invoices(
             db=db,
             client=client,
             data=data,
@@ -402,6 +403,15 @@ def import_uploaded_rlb_dbf(
             default_direction=default_direction,
             mark_as_booked=mark_as_booked,
         )
+        audit.record(
+            db,
+            action="rlb_import",
+            actor=current_user.email,
+            object_type="client",
+            object_id=str(client_id),
+            detail={"file": file.filename, "created": result.get("created_count")},
+        )
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -410,7 +420,7 @@ def import_uploaded_rlb_dbf(
 def import_nas_rlb_dbf(
     payload: RlbNasImportRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     client = db.query(Client).filter(Client.id == payload.client_id).first()
     if not client:
@@ -419,7 +429,7 @@ def import_nas_rlb_dbf(
         path = resolve_nas_file(settings.rlb_nas_dir, payload.relative_path)
         with open(path, "rb") as f:
             data = f.read()
-        return import_rlb_dbf_invoices(
+        result = import_rlb_dbf_invoices(
             db=db,
             client=client,
             data=data,
@@ -427,5 +437,14 @@ def import_nas_rlb_dbf(
             default_direction=payload.default_direction,
             mark_as_booked=payload.mark_as_booked,
         )
+        audit.record(
+            db,
+            action="rlb_import",
+            actor=current_user.email,
+            object_type="client",
+            object_id=str(payload.client_id),
+            detail={"file": payload.relative_path, "created": result.get("created_count")},
+        )
+        return result
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

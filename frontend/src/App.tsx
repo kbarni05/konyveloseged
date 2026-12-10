@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, Route, Routes, useNavigate } from "react-router-dom";
 import {
   Building2,
@@ -10,7 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
 } from "lucide-react";
-import { clearToken, getToken } from "./api";
+import { api, clearToken } from "./api";
 import { ThemeToggle } from "./ThemeContext";
 import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -24,7 +24,26 @@ import ClientPortalPage from "./pages/ClientPortalPage";
 
 function ProtectedLayout() {
   const navigate = useNavigate();
-  if (!getToken()) {
+  // A munkamenet HttpOnly sütiben van, ezért a böngésző nem tudja „csak úgy”
+  // megnézni: a backendhez fordulunk. Amíg fut, semmit nem renderelünk, hogy ne
+  // villanjon fel a login oldal egy érvényes munkamenetnél.
+  const [session, setSession] = useState<"checking" | "ok" | "none">("checking");
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .me()
+      .then(() => alive && setSession("ok"))
+      .catch(() => alive && setSession("none"));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (session === "checking") {
+    return <div className="min-h-screen bg-slate-50" />;
+  }
+  if (session === "none") {
     return <Navigate to="/login" replace />;
   }
 
@@ -39,6 +58,8 @@ function ProtectedLayout() {
   ];
 
   const handleLogout = () => {
+    // A sütit a backend törli; ha az hívás elbukik, a helyi állapot DB kerül.
+    api.logout().catch(() => undefined);
     clearToken();
     navigate("/login");
   };
