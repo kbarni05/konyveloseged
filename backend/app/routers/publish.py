@@ -58,13 +58,25 @@ def _read_text(path: Path) -> str:
 
 
 def _company_dir(root: Path, tax_number: str) -> Optional[Path]:
+    """A cégmappa megkeresése az adószám alapján.
+
+    Az RLB mappanév az adószám első 6 jegye (pl. 10202102-2-41 -> 102021), de
+    előfordul 8 jegyű és teljes alak is, ezért mindhárommal próbálkozunk.
+    """
     digits = re.sub(r"\D", "", tax_number or "")
-    if len(digits) < 8:
+    if not digits:
         return None
-    prefix = digits[:8]
-    for candidate in root.glob(f"*/{prefix}"):
-        if candidate.is_dir():
-            return candidate
+    candidates = [digits[:6], digits[:8], digits]
+    # A kettős könyvviteli fa az elsődleges: ugyanaz az adószám több fában is
+    # szerepelhet (RLBBER = egyszeres), azt nem akarjuk kiválasztani.
+    roots = [root / "RLBKETTOS"] + [d for d in root.iterdir() if d.is_dir() and d.name != "RLBKETTOS"]
+    for prefix in candidates:
+        if not prefix:
+            continue
+        for base in roots:
+            hit = base / prefix
+            if hit.is_dir():
+                return hit
     return None
 
 
