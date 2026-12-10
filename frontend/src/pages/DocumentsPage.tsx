@@ -14,6 +14,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 interface ParsedBankResult {
   docId: number;
+  warning?: string | null;
   filename: string;
   detected_bank: string;
   format: string;
@@ -249,7 +250,7 @@ export default function DocumentsPage() {
                         <Landmark className="w-3.5 h-3.5" /> Feldolgozás
                       </button>
                     )}
-                    {d.category === "bankkivonat" && (
+                    {(
                       <button
                         onClick={() => setPublishDoc(d)}
                         className="p-1.5 text-slate-500 hover:text-emerald-600 rounded"
@@ -309,6 +310,11 @@ export default function DocumentsPage() {
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Felismert bank: <strong>{bankPreview.detected_bank}</strong> ({bankPreview.format}) •{" "}
+                  {bankPreview.warning && (
+                    <div className="mt-2 rounded bg-amber-100 px-2 py-1 text-amber-800">
+                      {bankPreview.warning}
+                    </div>
+                  )}
                   {bankPreview.transaction_count} tétel
                 </p>
               </div>

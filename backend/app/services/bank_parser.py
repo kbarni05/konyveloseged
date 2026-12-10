@@ -220,6 +220,7 @@ def parse_bank_pdf(data: bytes, bank_hint: str = "") -> dict[str, Any]:
     """PDF bankkivonat szöveg alapú tétel-kinyerése (OTP, Wise, Revolut, stb.)."""
     reader = PdfReader(io.BytesIO(data))
     full_text = "\n".join((p.extract_text() or "") for p in reader.pages)
+    scanned = len(full_text.strip()) < 100
 
     detected_bank = bank_hint or "PDF Bankkivonat"
     low = full_text.lower()
@@ -284,9 +285,20 @@ def parse_bank_pdf(data: bytes, bank_hint: str = "") -> dict[str, Any]:
                 )
             )
 
+    warning = None
+    if scanned:
+        warning = (
+            "A PDF nem tartalmaz szövegréteget (beszkennelt kivonat), ezért a tételek "
+            "nem olvashatók ki. OCR szükséges, vagy tölts fel szöveges PDF-et."
+        )
+    elif not txs:
+        warning = "A PDF-ben nem találtam felismerhető tételt — ellenőrizd, hogy bankkivonat-e."
+
     return {
         "detected_bank": detected_bank,
         "format": "PDF",
+        "warning": warning,
+        "scanned": scanned,
         "transaction_count": len(txs),
         "total_credit": str(total_credit.quantize(Decimal("0.01"))),
         "total_debit": str(total_debit.quantize(Decimal("0.01"))),

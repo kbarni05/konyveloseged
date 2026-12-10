@@ -85,19 +85,23 @@ def extract_identity(text: str) -> dict:
     if m:
         iban = normalize_account(m.group(1))
 
-    period = None
+    period = period_from = period_to = None
     m = re.search(
-        r"T[a-z\w]*rgyid[^\n]{0,20}szak\s*:?\s*(\d{4})\.\s*(\d{2})\.\s*\d{2}\.?\s*[-–]\s*(\d{4})\.\s*(\d{2})",
+        r"T[a-z\w]*rgyid[^\n]{0,20}szak\s*:?\s*(\d{4})\.\s*(\d{2})\.\s*(\d{2})\.?\s*[-–]\s*(\d{4})\.\s*(\d{2})\.\s*(\d{2})",
         fixed,
     )
     if m:
         period = f"{m.group(1)}-{m.group(2)}"
+        period_from = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+        period_to = f"{m.group(4)}-{m.group(5)}-{m.group(6)}"
 
     return {
         "owner_name": owner,
         "account": account or iban,
         "iban": iban,
         "period": period,
+        "period_from": period_from,
+        "period_to": period_to,
     }
 
 

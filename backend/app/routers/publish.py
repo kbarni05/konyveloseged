@@ -91,6 +91,30 @@ def _unique(target: Path) -> Path:
     raise HTTPException(status_code=409, detail="Nem sikerült szabad fájlnevet találni.")
 
 
+
+def _target_path(client: "Client", doc: Document, identity: dict) -> Path:
+    """A célútvonal kiszámítása (a jóváhagyás és az előnézet ugyanezt használja)."""
+    root = Path(MOUNT)
+    company = _company_dir(root, client.tax_number, client.rlb_folder)
+    base = company if company is not None else root / "bankkivonat" / "_azonositatlan"
+    suffix = Path(doc.stored_filename).suffix.lower() or ".pdf"
+
+    if doc.category == "bankkivonat":
+        month = identity.get("period") or "ismeretlen"
+        target_dir = base / "bankkivonat" / month if company is not None else base / month
+        bank = (doc.bank_source or "bank").strip().replace(" ", "")[:20] or "bank"
+        start, end = identity.get("period_from"), identity.get("period_to")
+        stem = f"{bank}_{start}_{end}" if start and end else f"{bank}_{month}"
+        return target_dir / f"{stem}_kivonat{suffix}"
+
+    month = doc.created_at.strftime("%Y-%m") if doc.created_at else "ismeretlen"
+    target_dir = (
+        base / "szamlak" / month if company is not None else base / "szamlak" / month
+    )
+    stem = Path(doc.original_filename).stem[:60] or "bizonylat"
+    return target_dir / f"{stem}{suffix}"
+
+
 @router.post("/{document_id}/publish")
 def publish_document(
     document_id: int,
@@ -107,7 +131,8 @@ def publish_document(
         raise HTTPException(status_code=404, detail="A fájl nem található a lemezen.")
 
     identity = extract_identity(_read_text(source))
-    period = payload.period or identity.get("period")
+    if payload.period:
+        identity["period"] = payload.period
 
     client: Optional[Client] = None
     if payload.client_id is not None:
@@ -147,20 +172,11 @@ def publish_document(
     ):
         client.bank_account = identity["account"]
 
-    root = Path(MOUNT)
-    company = _company_dir(root, client.tax_number, client.rlb_folder)
-    month = period or ""
-    base = (company if company is not None else root / "bankkivonat" / "_azonositatlan")
-    target_dir = base / "bankkivonat" / month if company is not None else base / month
-    if not month:
-        target_dir = base / "bankkivonat" if company is not None else base
-
-    bank = (doc.bank_source or "bank").strip().replace(" ", "")[:20] or "bank"
-    suffix = source.suffix.lower() or ".pdf"
-    name = f"{bank}_{month or 'ismeretlen'}_kivonat{suffix}"
+    company = _company_dir(Path(MOUNT), client.tax_number, client.rlb_folder)
+    target = _target_path(client, doc, identity)
     try:
-        target_dir.mkdir(parents=True, exist_ok=True)
-        target = _unique(target_dir / name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target = _unique(target)
         shutil.copy2(source, target)
     except OSError as exc:
         raise HTTPException(status_code=500, detail=f"Nem sikerült a NAS-ra írni: {exc}") from exc
@@ -227,11 +243,7 @@ def suggest_client(
     target = None
     if client is not None:
         company = _company_dir(Path(MOUNT), client.tax_number, client.rlb_folder)
-        month = identity.get("period") or "ismeretlen"
-        base = company if company is not None else Path(MOUNT) / "bankkivonat" / "_azonositatlan"
-        target_dir = base / "bankkivonat" / month if company is not None else base / month
-        bank = (doc.bank_source or "bank").strip().replace(" ", "")[:20] or "bank"
-        target = str(target_dir / f"{bank}_{month}_kivonat{source.suffix.lower() or '.pdf'}")
+        target = str(_target_path(client, doc, identity))
         if preview is not None:
             preview["target"] = target
             preview["identified"] = company is not None
