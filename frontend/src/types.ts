@@ -2,6 +2,7 @@ export interface Client {
   id: number;
   name: string;
   tax_number: string;
+  bank_account?: string | null;
   eu_vat_number?: string | null;
   address?: string | null;
   contact_name?: string | null;

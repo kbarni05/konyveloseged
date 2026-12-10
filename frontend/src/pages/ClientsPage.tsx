@@ -19,6 +19,7 @@ import { Client, MessageItem } from "../types";
 const emptyForm = {
   name: "",
   tax_number: "",
+  bank_account: "",
   eu_vat_number: "",
   address: "",
   contact_name: "",
@@ -88,6 +89,7 @@ export default function ClientsPage() {
     setForm({
       name: c.name,
       tax_number: c.tax_number,
+      bank_account: (c as Client & { bank_account?: string | null }).bank_account || "",
       eu_vat_number: c.eu_vat_number || "",
       address: c.address || "",
       contact_name: c.contact_name || "",
@@ -381,6 +383,17 @@ export default function ClientsPage() {
                     placeholder="12345678-2-41"
                     value={form.tax_number}
                     onChange={(e) => setForm({ ...form, tax_number: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-lg text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Bankszámlaszám (a kivonat azonosításához)
+                  </label>
+                  <input
+                    placeholder="12020304-01556232"
+                    value={form.bank_account}
+                    onChange={(e) => setForm({ ...form, bank_account: e.target.value })}
                     className="w-full px-3 py-2 border rounded-lg text-sm font-mono"
                   />
                 </div>

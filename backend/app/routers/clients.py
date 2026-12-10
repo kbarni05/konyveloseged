@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import audit
@@ -162,7 +163,7 @@ def create_client(
         action="client_created",
         actor=current_user.email,
         object_type="client",
-        object_id=client.id,
+        object_id=str(client.id),
         detail={"name": client.name, "tax_number": client.tax_number},
     )
     return _client_to_out(db, client)
@@ -189,6 +190,7 @@ def update_client(
         "contact_email",
         "contact_phone",
         "bookkeeping_type",
+        "bank_account",
         "nav_env",
         "nav_login",
     ]:
@@ -202,14 +204,21 @@ def update_client(
     if data.get("nav_exchange_key"):
         client.nav_exchange_key_enc = encrypt_secret(data["nav_exchange_key"])
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Ez a bankszámlaszám már egy másik ügyfélnél szerepel.",
+        )
     db.refresh(client)
     audit.record(
         db,
         action="client_updated",
         actor=current_user.email,
         object_type="client",
-        object_id=client.id,
+        object_id=str(client.id),
         detail={"fields": sorted(data.keys())},
     )
     return _client_to_out(db, client)

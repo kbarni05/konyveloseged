@@ -19,7 +19,8 @@ class LoginRequest(BaseModel):
 
 class ClientBase(BaseModel):
     name: str = Field(..., min_length=2, max_length=255)
-    tax_number: str = Field(..., min_length=8, max_length=32)
+    # Az RLB mappanév az adószám első 6 jegye, ezért rövid alak is előfordulhat.
+    tax_number: str = Field(..., min_length=1, max_length=32)
     bank_account: Optional[str] = Field(default=None, max_length=64)
     eu_vat_number: Optional[str] = None
     address: Optional[str] = None
@@ -40,6 +41,7 @@ class ClientCreate(ClientBase):
 class ClientUpdate(BaseModel):
     name: Optional[str] = None
     tax_number: Optional[str] = None
+    bank_account: Optional[str] = None
     eu_vat_number: Optional[str] = None
     address: Optional[str] = None
     contact_name: Optional[str] = None
