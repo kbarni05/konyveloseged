@@ -7,6 +7,8 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
+import os
+
 import httpx
 from cryptography.hazmat.primitives import padding as sym_padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -20,9 +22,13 @@ NAV_DATA_NS = "http://schemas.nav.gov.hu/OSA/3.0/data"
 NAV_BASE_NS = "http://schemas.nav.gov.hu/OSA/3.0/base"
 
 NAV_ENDPOINTS = {
+    "demo": "https://api-test.onlineszamla.nav.gov.hu/invoiceService/v3",
     "test": "https://api-test.onlineszamla.nav.gov.hu/invoiceService/v3",
     "prod": "https://api.onlineszamla.nav.gov.hu/invoiceService/v3",
 }
+
+# Éles NAV hívás csak akkor indul, ha a környezet ezt kifejezetten engedi.
+_LIVE_FLAG = ("1", "true", "igen", "yes")
 
 
 class NavApiError(Exception):
@@ -414,6 +420,11 @@ class NavOnlineSzamlaClient:
         base_url = NAV_ENDPOINTS.get(self.env)
         if not base_url:
             raise NavApiError(f"Ismeretlen NAV környezet: {self.env}")
+        if self.env == "prod" and os.environ.get("NAV_LIVE_CALLS", "0").strip().lower() not in _LIVE_FLAG:
+            raise NavApiError(
+                "Az éles NAV hívás le van tiltva (NAV_LIVE_CALLS=0). "
+                "Kapcsold be a szerveren, ha valódi bevallási adatot akarsz küldeni."
+            )
 
         url = f"{base_url}/{path}"
         headers = {
