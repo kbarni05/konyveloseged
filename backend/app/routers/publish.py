@@ -57,7 +57,7 @@ def _read_text(path: Path) -> str:
         return ""
 
 
-def _company_dir(root: Path, tax_number: str) -> Optional[Path]:
+def _company_dir(root: Path, tax_number: str, rlb_folder: str | None = None) -> Optional[Path]:
     """A cégmappa megkeresése az adószám alapján.
 
     Az RLB mappanév az adószám első 6 jegye (pl. 10202102-2-41 -> 102021), de
@@ -66,7 +66,8 @@ def _company_dir(root: Path, tax_number: str) -> Optional[Path]:
     digits = re.sub(r"\D", "", tax_number or "")
     if not digits:
         return None
-    candidates = [digits[:6], digits[:8], digits]
+    candidates = [rlb_folder] if rlb_folder else []
+    candidates += [digits[:6], digits[:8], digits]
     # A kettős könyvviteli fa az elsődleges: ugyanaz az adószám több fában is
     # szerepelhet (RLBBER = egyszeres), azt nem akarjuk kiválasztani.
     roots = [root / "RLBKETTOS"] + [d for d in root.iterdir() if d.is_dir() and d.name != "RLBKETTOS"]
@@ -147,7 +148,7 @@ def publish_document(
         client.bank_account = identity["account"]
 
     root = Path(MOUNT)
-    company = _company_dir(root, client.tax_number)
+    company = _company_dir(root, client.tax_number, client.rlb_folder)
     month = period or ""
     base = (company if company is not None else root / "bankkivonat" / "_azonositatlan")
     target_dir = base / "bankkivonat" / month if company is not None else base / month
@@ -225,7 +226,7 @@ def suggest_client(
 
     target = None
     if client is not None:
-        company = _company_dir(Path(MOUNT), client.tax_number)
+        company = _company_dir(Path(MOUNT), client.tax_number, client.rlb_folder)
         month = identity.get("period") or "ismeretlen"
         base = company if company is not None else Path(MOUNT) / "bankkivonat" / "_azonositatlan"
         target_dir = base / "bankkivonat" / month if company is not None else base / month
