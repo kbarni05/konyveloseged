@@ -243,6 +243,94 @@ def test_full_end_to_end_workflow(client: TestClient):
         settings.rlb_nas_dir = old_nas_dir
         shutil.rmtree(nas_tmp, ignore_errors=True)
 
+    # 12. Monthly Closing Matrix & Month Request
+    closing_resp = client.get("/api/closing?year=2026", headers=headers)
+    assert closing_resp.status_code == 200
+    assert len(closing_resp.json()["rows"]) >= 1
+
+    upd_close = client.put(
+        f"/api/closing/{client_id}/2026/12",
+        headers=headers,
+        json={"status": "lezarva", "bank_statement_ok": True, "notes": "December lezárva"},
+    )
+    assert upd_close.status_code == 200
+    assert upd_close.json()["status"] == "lezarva"
+
+    req_month = client.post(f"/api/closing/{client_id}/2026/12/request", headers=headers)
+    assert req_month.status_code == 200
+
+    # 13. Tasks & Client Portal visibility
+    task_resp = client.post(
+        "/api/tasks",
+        headers=headers,
+        json={
+            "client_id": client_id,
+            "title": "Revolut CSV feltöltése",
+            "category": "bankkivonat",
+            "priority": "high",
+            "visible_to_client": True,
+        },
+    )
+    assert task_resp.status_code == 201
+    portal_after = client.get(f"/api/portal/{portal_token}")
+    assert portal_after.status_code == 200
+    assert any(t["title"] == "Revolut CSV feltöltése" for t in portal_after.json()["tasks"])
+    assert portal_after.json()["upload_email"].startswith("bizonylat+")
+
+    # 14. Foreign / Manual Invoice & Note
+    man_resp = client.post(
+        "/api/invoices/manual",
+        headers=headers,
+        json={
+            "client_id": client_id,
+            "direction": "INBOUND",
+            "invoice_number": "META-2026-9991",
+            "issue_date": "2026-12-05",
+            "partner_name": "Meta Platforms Ireland Ltd.",
+            "partner_eu_vat": "IE9692928F",
+            "partner_country": "IE",
+            "net_amount": "150.00",
+            "vat_amount": "0.00",
+            "currency": "EUR",
+            "exchange_rate": "398.50",
+            "vat_rate": "FAD",
+            "payment_method": "CARD",
+        },
+    )
+    assert man_resp.status_code == 201
+    man_id = man_resp.json()["id"]
+    note_resp = client.patch(
+        f"/api/invoices/{man_id}/notes",
+        headers=headers,
+        json={"notes": "Facebook hirdetés"},
+    )
+    assert note_resp.status_code == 200
+    assert note_resp.json()["notes"] == "Facebook hirdetés"
+
+    # 15. Bank Statement CSV Parser & RLB Bank CSV Export
+    wise_csv = (
+        "Date,Amount,Currency,Description,Payer Name,Payee Name\n"
+        "2026-12-01,250000.00,HUF,Szamla kiegyenlites,Duna Tech Kft.,Minta Kft.\n"
+        "2026-12-03,-23495.00,HUF,Telekom szamla,Minta Kft.,Magyar Telekom Nyrt.\n"
+    ).encode("utf-8")
+    bank_doc = client.post(
+        "/api/documents/upload",
+        headers=headers,
+        data={"client_id": str(client_id), "category": "bankkivonat", "bank_source": "Wise"},
+        files={"file": ("wise_dec.csv", wise_csv, "text/csv")},
+    )
+    assert bank_doc.status_code == 201
+    bdoc_id = bank_doc.json()["id"]
+
+    parsed_bank = client.post(f"/api/documents/{bdoc_id}/parse-bank", headers=headers)
+    assert parsed_bank.status_code == 200
+    assert parsed_bank.json()["detected_bank"] == "Wise"
+    assert parsed_bank.json()["transaction_count"] == 2
+
+    rlb_bank_csv = client.post(f"/api/documents/{bdoc_id}/export-rlb-bank", headers=headers)
+    assert rlb_bank_csv.status_code == 200
+    assert b"DATUM;IRANY;PARTNER;KOZLEMENY;OSSZEG;DEVIZA" in rlb_bank_csv.content
+
 
 def test_i4_field_decodes_as_signed_integer():
     """A Visual FoxPro integer must not come out as raw bytes."""

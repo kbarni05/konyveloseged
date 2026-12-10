@@ -1,8 +1,9 @@
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -107,6 +108,101 @@ def pair_invoice_document(
             raise HTTPException(status_code=404, detail="Bizonylat nem található ennél az ügyfélnél.")
         inv.document_id = doc.id
 
+    db.commit()
+    db.refresh(inv)
+    return invoice_to_out(inv)
+
+
+class ManualInvoiceCreate(BaseModel):
+    client_id: int
+    direction: Literal["INBOUND", "OUTBOUND"] = "INBOUND"
+    invoice_number: str = Field(..., min_length=2, max_length=128)
+    issue_date: date
+    delivery_date: Optional[date] = None
+    payment_due_date: Optional[date] = None
+    partner_name: str = Field(..., min_length=2, max_length=255)
+    partner_tax_number: Optional[str] = None
+    partner_eu_vat: Optional[str] = None
+    partner_country: str = "EU"
+    partner_city: Optional[str] = None
+    partner_address: Optional[str] = None
+    net_amount: Decimal
+    vat_amount: Decimal = Decimal("0.00")
+    gross_amount: Optional[Decimal] = None
+    currency: str = "EUR"
+    exchange_rate: Decimal = Decimal("398.5000")
+    vat_rate: str = "FAD"
+    payment_method: Literal["TRANSFER", "CARD", "CASH", "COD", "OTHER"] = "CARD"
+    notes: Optional[str] = None
+
+
+class InvoiceNoteUpdate(BaseModel):
+    notes: Optional[str] = None
+
+
+@router.post("/api/invoices/manual", response_model=InvoiceOut, status_code=status.HTTP_201_CREATED)
+def create_manual_invoice(
+    payload: ManualInvoiceCreate,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    client = db.query(Client).filter(Client.id == payload.client_id).first()
+    if not client:
+        raise HTTPException(status_code=404, detail="Ügyfél nem található.")
+
+    existing = (
+        db.query(Invoice)
+        .filter(
+            Invoice.client_id == payload.client_id,
+            Invoice.invoice_number == payload.invoice_number.strip(),
+            Invoice.direction == payload.direction,
+        )
+        .first()
+    )
+    if existing:
+        raise HTTPException(status_code=400, detail="Ez a számlaszám már létezik ennél az ügyfélnél.")
+
+    gross = payload.gross_amount if payload.gross_amount is not None else (payload.net_amount + payload.vat_amount)
+    inv = Invoice(
+        client_id=payload.client_id,
+        direction=payload.direction,
+        invoice_number=payload.invoice_number.strip(),
+        issue_date=payload.issue_date,
+        delivery_date=payload.delivery_date or payload.issue_date,
+        payment_due_date=payload.payment_due_date or payload.issue_date,
+        partner_name=payload.partner_name.strip(),
+        partner_tax_number=payload.partner_tax_number,
+        partner_eu_vat=payload.partner_eu_vat,
+        partner_country=payload.partner_country[:2].upper(),
+        partner_city=payload.partner_city,
+        partner_address=payload.partner_address,
+        net_amount=payload.net_amount,
+        vat_amount=payload.vat_amount,
+        gross_amount=gross,
+        currency=payload.currency[:3].upper(),
+        exchange_rate=payload.exchange_rate,
+        vat_rate=payload.vat_rate,
+        payment_method=payload.payment_method,
+        source="manual",
+        notes=payload.notes,
+    )
+    db.add(inv)
+    db.commit()
+    db.refresh(inv)
+    return invoice_to_out(inv)
+
+
+@router.patch("/api/invoices/{invoice_id}/notes", response_model=InvoiceOut)
+def update_invoice_notes(
+    invoice_id: int,
+    payload: InvoiceNoteUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Számla nem található.")
+    inv.notes = payload.notes
     db.commit()
     db.refresh(inv)
     return invoice_to_out(inv)

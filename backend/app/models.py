@@ -76,6 +76,12 @@ class Client(Base):
     messages: Mapped[list["Message"]] = relationship(
         "Message", back_populates="client", cascade="all, delete-orphan"
     )
+    closings: Mapped[list["MonthlyClosing"]] = relationship(
+        "MonthlyClosing", back_populates="client", cascade="all, delete-orphan"
+    )
+    tasks: Mapped[list["TaskItem"]] = relationship(
+        "TaskItem", back_populates="client", cascade="all, delete-orphan"
+    )
 
 
 class Document(Base):
@@ -158,3 +164,42 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     client: Mapped["Client"] = relationship("Client", back_populates="messages")
+
+
+class MonthlyClosing(Base):
+    __tablename__ = "monthly_closings"
+    __table_args__ = (
+        UniqueConstraint("client_id", "year", "month", name="uq_client_year_month"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    year: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    month: Mapped[int] = mapped_column(Integer, nullable=False)
+    # hianyos | feltoltve | lezarva
+    status: Mapped[str] = mapped_column(String(24), default="hianyos", nullable=False)
+    bank_statement_ok: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    client: Mapped["Client"] = relationship("Client", back_populates="closings")
+
+
+class TaskItem(Base):
+    __tablename__ = "tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # afa | bankkivonat | ber | hianypotlas | eves_zaras | egyeb
+    category: Mapped[str] = mapped_column(String(32), default="hianypotlas", nullable=False)
+    due_date: Mapped[Optional[date]] = mapped_column(Date, index=True, nullable=True)
+    # low | normal | high
+    priority: Mapped[str] = mapped_column(String(16), default="normal", nullable=False)
+    # open | in_progress | done
+    status: Mapped[str] = mapped_column(String(24), default="open", nullable=False)
+    visible_to_client: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    client: Mapped["Client"] = relationship("Client", back_populates="tasks")

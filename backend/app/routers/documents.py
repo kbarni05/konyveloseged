@@ -2,7 +2,7 @@ import os
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,7 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models import Client, Document, Invoice, User
 from app.schemas import DocumentOut
+from app.services.bank_parser import parse_bank_statement, transactions_to_rlb_bank_csv
 from app.services.doc_matcher import detect_invoice_number, try_auto_pair_document
 
 router = APIRouter(prefix="/api/documents", tags=["Bizonylatok"])
@@ -170,3 +171,45 @@ def delete_document(
             pass
     db.delete(doc)
     db.commit()
+
+
+@router.post("/{document_id}/parse-bank")
+def parse_uploaded_bank_document(
+    document_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    doc = db.query(Document).filter(Document.id == document_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Bizonylat nem található.")
+    full_path = os.path.join(settings.upload_dir, doc.stored_filename)
+    if not os.path.isfile(full_path):
+        raise HTTPException(status_code=404, detail="A fájl nem található a lemezen.")
+    with open(full_path, "rb") as f:
+        data = f.read()
+    return parse_bank_statement(data, doc.original_filename, bank_hint=doc.bank_source or "")
+
+
+@router.post("/{document_id}/export-rlb-bank")
+def export_bank_document_rlb_csv(
+    document_id: int,
+    encoding: str = Query(default="cp1250"),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    doc = db.query(Document).filter(Document.id == document_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Bizonylat nem található.")
+    full_path = os.path.join(settings.upload_dir, doc.stored_filename)
+    if not os.path.isfile(full_path):
+        raise HTTPException(status_code=404, detail="A fájl nem található a lemezen.")
+    with open(full_path, "rb") as f:
+        data = f.read()
+    parsed = parse_bank_statement(data, doc.original_filename, bank_hint=doc.bank_source or "")
+    csv_bytes = transactions_to_rlb_bank_csv(parsed["transactions"], encoding=encoding)
+    base, _ = os.path.splitext(doc.original_filename)
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="rlb_bank_{base}.csv"'},
+    )

@@ -1,13 +1,14 @@
 import os
 from contextlib import asynccontextmanager
+from datetime import date, timedelta
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import Base, SessionLocal, engine
-from app.models import Client, Message, User
-from app.routers import auth, clients, documents, invoices, portal
+from app.models import Client, Message, TaskItem, User
+from app.routers import auth, clients, closing, documents, invoices, portal, tasks
 from app.security import hash_password
 
 
@@ -46,6 +47,28 @@ def _seed_initial_data() -> None:
                     body="Üdvözöljük a KönyvelőSegéd ügyfélportálon! Itt töltheti fel a hiányzó számlaképeket és bankkivonatokat (OTP, Wise, Revolut).",
                 )
             )
+            db.add(
+                TaskItem(
+                    client_id=demo_client.id,
+                    title="Aktuális havi bankkivonat (OTP / Wise / Revolut) beküldése",
+                    category="bankkivonat",
+                    due_date=date.today() + timedelta(days=5),
+                    priority="high",
+                    status="open",
+                    visible_to_client=True,
+                )
+            )
+            db.add(
+                TaskItem(
+                    client_id=demo_client.id,
+                    title="ÁFA bevallás előkészítése és számlaképek egyeztetése",
+                    category="afa",
+                    due_date=date.today() + timedelta(days=10),
+                    priority="normal",
+                    status="in_progress",
+                    visible_to_client=True,
+                )
+            )
 
         db.commit()
     finally:
@@ -77,6 +100,8 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(clients.router)
+app.include_router(closing.router)
+app.include_router(tasks.router)
 app.include_router(invoices.router)
 app.include_router(documents.router)
 app.include_router(portal.router)

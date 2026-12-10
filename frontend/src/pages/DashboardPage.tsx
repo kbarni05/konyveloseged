@@ -34,28 +34,28 @@ export default function DashboardPage() {
       label: "Aktív ügyfelek",
       value: stats.total_clients,
       icon: Building2,
-      color: "bg-indigo-50 text-indigo-600",
+      color: "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400",
       to: "/clients",
     },
     {
       label: "NAV számlák összesen",
       value: stats.total_invoices,
       icon: FileText,
-      color: "bg-sky-50 text-sky-600",
+      color: "bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400",
       to: "/invoices",
     },
     {
       label: "Hiányzó számlaképek",
       value: stats.missing_documents,
       icon: AlertTriangle,
-      color: "bg-amber-50 text-amber-600",
+      color: "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400",
       to: "/invoices?missing=true",
     },
     {
       label: "RLB exportra vár",
       value: stats.pending_rlb_export,
       icon: Download,
-      color: "bg-emerald-50 text-emerald-600",
+      color: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400",
       to: "/rlb-export",
     },
   ];
@@ -63,8 +63,8 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-slate-900">Vezérlőpult</h2>
-        <p className="text-sm text-slate-500">
+        <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Vezérlőpult</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
           Áttekintés a NAV Online Számla 3.0 szinkronról, hiányzó bizonylatokról és RLB feladásokról.
         </p>
       </div>
@@ -76,11 +76,11 @@ export default function DashboardPage() {
             <Link
               key={c.label}
               to={c.to}
-              className="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition flex items-center justify-between"
+              className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 hover:shadow-md transition flex items-center justify-between"
             >
               <div>
-                <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">{c.label}</p>
-                <p className="text-3xl font-bold text-slate-900 mt-1">{c.value}</p>
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">{c.label}</p>
+                <p className="text-3xl font-bold text-slate-900 dark:text-white mt-1">{c.value}</p>
               </div>
               <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${c.color}`}>
                 <Icon className="w-6 h-6" />
@@ -90,10 +90,10 @@ export default function DashboardPage() {
         })}
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="font-semibold text-slate-900">Legutóbbi szinkronizált számlák</h3>
-          <Link to="/invoices" className="text-sm text-indigo-600 hover:underline font-medium">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <h3 className="font-semibold text-slate-900 dark:text-white">Legutóbbi szinkronizált számlák</h3>
+          <Link to="/invoices" className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline font-medium">
             Összes megtekintése &rarr;
           </Link>
         </div>
@@ -120,25 +120,25 @@ export default function DashboardPage() {
                   <th className="px-5 py-3">RLB</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {stats.recent_invoices.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-slate-50">
+                  <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="px-5 py-3">
                       {inv.direction === "OUTBOUND" ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
                           <ArrowUpRight className="w-3 h-3" /> Kimenő
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                           <ArrowDownLeft className="w-3 h-3" /> Bejövő
                         </span>
                       )}
                     </td>
-                    <td className="px-5 py-3 font-mono font-medium text-slate-900">
+                    <td className="px-5 py-3 font-mono font-medium text-slate-900 dark:text-white">
                       {inv.invoice_number}
                     </td>
-                    <td className="px-5 py-3 text-slate-700">{inv.partner_name}</td>
-                    <td className="px-5 py-3 text-slate-500">{inv.issue_date}</td>
+                    <td className="px-5 py-3 text-slate-700 dark:text-slate-300">{inv.partner_name}</td>
+                    <td className="px-5 py-3 text-slate-500 dark:text-slate-400">{inv.issue_date}</td>
                     <td className="px-5 py-3 text-right font-semibold">
                       {Number(inv.gross_amount).toLocaleString("hu-HU")} {inv.currency}
                     </td>

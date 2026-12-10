@@ -169,8 +169,8 @@ export default function ClientsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">Ügyfelek és NAV 3.0 kapcsolatok</h2>
-          <p className="text-sm text-slate-500">
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Ügyfelek és NAV 3.0 kapcsolatok</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
             Kezeld ügyfeleid NAV technikai felhasználóit, szinkronizálj számlákat és oszd meg az Ügyfél Portált.
           </p>
         </div>
@@ -202,19 +202,19 @@ export default function ClientsPage() {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {clients.map((c) => (
-            <div key={c.id} className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div key={c.id} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-lg font-bold text-slate-900">{c.name}</h3>
-                    <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-indigo-50 text-indigo-700 uppercase">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">{c.name}</h3>
+                    <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 uppercase">
                       NAV {c.nav_env}
                     </span>
-                    <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-slate-100 text-slate-700">
+                    <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                       RLB {c.bookkeeping_type === "kettos" ? "Kettős" : "Egyszeres"}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                     Adószám: <span className="font-mono">{c.tax_number}</span>
                     {c.contact_name ? ` • ${c.contact_name}` : ""}
                   </p>
@@ -237,18 +237,18 @@ export default function ClientsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-lg p-3">
+              <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 dark:bg-slate-800/60 rounded-lg p-3">
                 <div>
-                  <p className="text-xs text-slate-500">Számlák</p>
-                  <p className="text-lg font-bold text-slate-900">{c.invoice_count}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Számlák</p>
+                  <p className="text-lg font-bold text-slate-900 dark:text-white">{c.invoice_count}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">Hiányzó kép</p>
-                  <p className="text-lg font-bold text-amber-600">{c.missing_doc_count}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Hiányzó kép</p>
+                  <p className="text-lg font-bold text-amber-600 dark:text-amber-400">{c.missing_doc_count}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">RLB várakozik</p>
-                  <p className="text-lg font-bold text-emerald-600">{c.unexported_rlb_count}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">RLB várakozik</p>
+                  <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400">{c.unexported_rlb_count}</p>
                 </div>
               </div>
 
@@ -294,7 +294,7 @@ export default function ClientsPage() {
       {/* Ügyfél létrehozás / szerkesztés modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold">
                 {editingId ? "Ügyfél és NAV 3.0 szerkesztése" : "Új ügyfél felvétele"}
@@ -434,7 +434,7 @@ export default function ClientsPage() {
       {/* NAV szinkron modal */}
       {syncClient && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold">NAV 3.0 Számla szinkron</h3>
               <button onClick={() => setSyncClient(null)}>
@@ -503,24 +503,24 @@ export default function ClientsPage() {
       {/* Üzenőfal drawer */}
       {chatClient && (
         <div className="fixed inset-0 bg-black/50 z-50 flex justify-end">
-          <div className="bg-white w-full max-w-md h-full flex flex-col shadow-2xl">
-            <div className="p-4 border-b flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 w-full max-w-md h-full flex flex-col shadow-2xl">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
-                <h3 className="font-bold text-slate-900">{chatClient.name}</h3>
-                <p className="text-xs text-slate-500">Ügyfél–Könyvelő üzenőfal</p>
+                <h3 className="font-bold text-slate-900 dark:text-white">{chatClient.name}</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Ügyfél–Könyvelő üzenőfal</p>
               </div>
               <button onClick={() => setChatClient(null)}>
                 <X className="w-5 h-5 text-slate-400" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50 dark:bg-slate-950/60">
               {messages.map((m) => (
                 <div
                   key={m.id}
                   className={`p-3 rounded-xl text-sm whitespace-pre-wrap ${
                     m.sender_role === "accountant"
                       ? "bg-indigo-600 text-white ml-8"
-                      : "bg-white border border-slate-200 text-slate-800 mr-8"
+                      : "bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 mr-8"
                   }`}
                 >
                   <p className="text-[11px] opacity-75 mb-1 font-medium">{m.sender_name}</p>

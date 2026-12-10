@@ -86,11 +86,47 @@ export interface DashboardStats {
   recent_invoices: Invoice[];
 }
 
+export interface TaskItem {
+  id: number;
+  client_id: number;
+  client_name?: string | null;
+  title: string;
+  description?: string | null;
+  category: string;
+  due_date?: string | null;
+  priority: "low" | "normal" | "high";
+  status: "open" | "in_progress" | "done";
+  visible_to_client: boolean;
+  created_at: string;
+}
+
+export interface MonthlyClosingCell {
+  month: number;
+  status: "ures" | "hianyos" | "feltoltve" | "lezarva";
+  invoice_count: number;
+  missing_doc_count: number;
+  unexported_rlb_count: number;
+  bank_statement_count: number;
+  bank_statement_ok: boolean;
+  notes?: string | null;
+}
+
+export interface MonthlyClosingRow {
+  client_id: number;
+  client_name: string;
+  tax_number: string;
+  portal_token: string;
+  bookkeeping_type: string;
+  months: MonthlyClosingCell[];
+}
+
 export interface PortalOverview {
   client_name: string;
   tax_number: string;
   bookkeeping_type: string;
+  upload_email?: string;
   missing_invoices: Invoice[];
   recent_documents: DocumentItem[];
   messages: MessageItem[];
+  tasks?: TaskItem[];
 }

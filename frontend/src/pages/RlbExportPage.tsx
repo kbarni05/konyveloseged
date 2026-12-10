@@ -202,19 +202,19 @@ export default function RlbExportPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">RLB-60 Import &amp; Export</h2>
-          <p className="text-sm text-slate-500">
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">RLB-60 Import &amp; Export</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
             Valódi RLB DBF fájlok beolvasása NAS-ról vagy feltöltéssel, séma-összevetés és RLB-60 feladás.
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl bg-slate-200/70 p-1">
+        <div className="inline-flex rounded-xl bg-slate-200/70 dark:bg-slate-800 p-1">
           <button
             onClick={() => setActiveTab("import")}
             className={`px-4 py-2 text-sm font-semibold rounded-lg transition ${
               activeTab === "import"
-                ? "bg-white text-indigo-700 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
+                ? "bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-sm"
+                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
             }`}
           >
             RLB Import &amp; Séma ellenőrző
@@ -223,8 +223,8 @@ export default function RlbExportPage() {
             onClick={() => setActiveTab("export")}
             className={`px-4 py-2 text-sm font-semibold rounded-lg transition ${
               activeTab === "export"
-                ? "bg-white text-indigo-700 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
+                ? "bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-sm"
+                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
             }`}
           >
             RLB Export (DBF / CSV / ZIP)
@@ -247,8 +247,8 @@ export default function RlbExportPage() {
       {activeTab === "import" ? (
         <div className="space-y-6">
           {/* Cél ügyfél és import beállítások */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <h3 className="font-semibold text-slate-900 flex items-center gap-2">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+            <h3 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
               <Database className="w-4 h-4 text-indigo-600" /> Import célbeállítások
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -294,9 +294,9 @@ export default function RlbExportPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* NAS csatolt könyvtár */}
-            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="font-semibold text-slate-900 flex items-center gap-2">
+                <h3 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                   <HardDrive className="w-4 h-4 text-indigo-600" /> NAS RLB könyvtár (csak olvasás)
                 </h3>
                 <button
@@ -352,8 +352,8 @@ export default function RlbExportPage() {
             </div>
 
             {/* Kézi DBF feltöltés */}
-            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-              <h3 className="font-semibold text-slate-900 flex items-center gap-2">
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+              <h3 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <Upload className="w-4 h-4 text-indigo-600" /> RLB .DBF fájl feltöltése
               </h3>
               <p className="text-xs text-slate-500">
@@ -386,7 +386,7 @@ export default function RlbExportPage() {
 
           {/* DBF Séma Inspector eredmény */}
           {inspection && (
-            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden space-y-4 p-5">
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden space-y-4 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
                 <div>
                   <h3 className="font-bold text-slate-900">
@@ -455,7 +455,7 @@ export default function RlbExportPage() {
         </div>
       ) : (
         <div className="space-y-6">
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Ügyfél</label>
@@ -570,9 +570,9 @@ export default function RlbExportPage() {
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-3 border-b bg-slate-50 flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-800">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between">
+              <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                 Export előnézet ({preview.length} tétel)
               </span>
               {loadingPreview && <span className="text-xs text-slate-500">Frissítés...</span>}

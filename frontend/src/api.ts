@@ -90,6 +90,91 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ document_id: documentId }),
     }),
+  createManualInvoice: (payload: Record<string, unknown>) =>
+    request<import("./types").Invoice>("/api/invoices/manual", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateInvoiceNotes: (invoiceId: number, notes: string) =>
+    request<import("./types").Invoice>(`/api/invoices/${invoiceId}/notes`, {
+      method: "PATCH",
+      body: JSON.stringify({ notes }),
+    }),
+  // Havi zárás mátrix
+  getClosingMatrix: (year: number) =>
+    request<{ year: number; rows: import("./types").MonthlyClosingRow[] }>(
+      `/api/closing?year=${year}`
+    ),
+  updateClosing: (
+    clientId: number,
+    year: number,
+    month: number,
+    payload: { status: string; bank_statement_ok?: boolean; notes?: string }
+  ) =>
+    request(`/api/closing/${clientId}/${year}/${month}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  requestMonthMaterials: (clientId: number, year: number, month: number) =>
+    request<{ id: number; message: string }>(`/api/closing/${clientId}/${year}/${month}/request`, {
+      method: "POST",
+    }),
+  // Feladatok és határidők
+  listTasks: (params: Record<string, string> = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== "" && v !== undefined)
+    ).toString();
+    return request<import("./types").TaskItem[]>(`/api/tasks${qs ? `?${qs}` : ""}`);
+  },
+  createTask: (payload: Record<string, unknown>) =>
+    request<import("./types").TaskItem>("/api/tasks", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateTask: (id: number, payload: Record<string, unknown>) =>
+    request<import("./types").TaskItem>(`/api/tasks/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteTask: (id: number) => request<void>(`/api/tasks/${id}`, { method: "DELETE" }),
+  // Bankkivonat feldolgozás
+  parseBankDocument: (docId: number) =>
+    request<{
+      detected_bank: string;
+      format: string;
+      transaction_count: number;
+      total_credit: string;
+      total_debit: string;
+      net_change: string;
+      transactions: {
+        booking_date: string;
+        partner: string;
+        description: string;
+        amount: string;
+        currency: string;
+        direction: string;
+      }[];
+    }>(`/api/documents/${docId}/parse-bank`, { method: "POST" }),
+  exportBankRlbCsv: async (docId: number, encoding = "cp1250") => {
+    const token = getToken();
+    const res = await fetch(`/api/documents/${docId}/export-rlb-bank?encoding=${encoding}`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error("Banki RLB CSV export sikertelen");
+    const blob = await res.blob();
+    const cd = res.headers.get("Content-Disposition") || "";
+    const match = cd.match(/filename="([^"]+)"/);
+    const filename = match ? match[1] : "rlb_bank.csv";
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
   listDocuments: (clientId?: number) =>
     request<import("./types").DocumentItem[]>(
       `/api/documents${clientId ? `?client_id=${clientId}` : ""}`

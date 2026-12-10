@@ -178,6 +178,8 @@ class PortalOverview(BaseModel):
     client_name: str
     tax_number: str
     bookkeeping_type: str
+    upload_email: str = ""
     missing_invoices: list[InvoiceOut]
     recent_documents: list[DocumentOut]
     messages: list[MessageOut]
+    tasks: list[dict] = []

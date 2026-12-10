@@ -4,9 +4,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Client, Document, Invoice, Message
+from app.models import Client, Document, Invoice, Message, TaskItem
 from app.routers.clients import invoice_to_out
 from app.routers.documents import document_to_out, save_uploaded_document
+from app.routers.tasks import task_to_out
 from app.schemas import DocumentOut, MessageCreate, MessageOut, PortalOverview
 
 router = APIRouter(prefix="/api/portal", tags=["Ügyfél Portál"])
@@ -41,13 +42,26 @@ def get_portal_overview(token: str, db: Session = Depends(get_db)):
         .order_by(Message.created_at.asc())
         .all()
     )
+    tasks = (
+        db.query(TaskItem)
+        .filter(
+            TaskItem.client_id == client.id,
+            TaskItem.visible_to_client.is_(True),
+            TaskItem.status != "done",
+        )
+        .order_by(TaskItem.due_date.asc().nullslast())
+        .all()
+    )
+    slug = "".join(ch for ch in client.tax_number if ch.isdigit())[:8] or str(client.id)
     return PortalOverview(
         client_name=client.name,
         tax_number=client.tax_number,
         bookkeeping_type=client.bookkeeping_type,
+        upload_email=f"bizonylat+{slug}@konyveloseged.hu",
         missing_invoices=[invoice_to_out(i) for i in missing_invoices],
         recent_documents=[document_to_out(d) for d in recent_docs],
         messages=messages,
+        tasks=[task_to_out(t).model_dump() for t in tasks],
     )
 
 

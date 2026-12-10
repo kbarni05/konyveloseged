@@ -1,3 +1,27 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  html.dark {
+    color-scheme: dark;
+  }
+
+  html.dark body {
+    @apply bg-slate-950 text-slate-100;
+  }
+
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  html.dark select,
+  html.dark textarea {
+    @apply bg-slate-800 border-slate-700 text-slate-100 placeholder-slate-400;
+  }
+
+  html.dark table thead {
+    @apply bg-slate-800/80 text-slate-300;
+  }
+
+  html.dark table tbody tr {
+    @apply border-slate-800;
+  }
+}
