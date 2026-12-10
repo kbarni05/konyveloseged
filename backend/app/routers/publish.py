@@ -246,3 +246,49 @@ def suggest_client(
         ),
         "reason": reason,
     }
+
+
+@router.post("/{document_id}/unpublish")
+def unpublish_document(
+    document_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """A jóváhagyás visszavonása: a NAS-ra másolt fájl törlése.
+
+    Csak a saját magunk által írt másolatot törli, és csak akkor, ha az a
+    beállított RLB-mounton belül van — a könyvelési fájlokhoz nem nyúl.
+    """
+    doc = db.query(Document).filter(Document.id == document_id).first()
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Bizonylat nem található.")
+
+    lines = (doc.notes or "").splitlines()
+    markers = [line for line in lines if line.startswith("RLB: ")]
+    if not markers:
+        raise HTTPException(status_code=409, detail="Ez a bizonylat nincs áthelyezve.")
+    path = Path(markers[-1][len("RLB: "):].strip())
+
+    root = Path(MOUNT).resolve()
+    removed = False
+    try:
+        target = path.resolve()
+        if root not in target.parents:
+            raise HTTPException(status_code=400, detail="A fájl az RLB-mounton kívül van.")
+        if target.is_file():
+            target.unlink()
+            removed = True
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Nem sikerült törölni: {exc}") from exc
+
+    doc.notes = "\n".join(line for line in lines if not line.startswith("RLB: ")) or None
+    db.commit()
+    audit.record(
+        db,
+        action="document_unpublished",
+        actor=current_user.email,
+        object_type="document",
+        object_id=str(document_id),
+        detail={"path": str(path), "removed": removed},
+    )
+    return {"document_id": document_id, "path": str(path), "removed": removed}

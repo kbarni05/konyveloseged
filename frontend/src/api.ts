@@ -245,6 +245,10 @@ export const api = {
         first_rows?: { booking_date: string; description: string; amount: string }[];
       } | null;
     }>(`/api/documents/${id}/suggest-client`),
+  unpublishDocument: (id: number) =>
+    request<{ removed: boolean; path: string }>(`/api/documents/${id}/unpublish`, {
+      method: "POST",
+    }),
   publishDocument: (id: number, payload: Record<string, unknown>) =>
     request<{ path: string; client_name: string; identified: boolean }>(
       `/api/documents/${id}/publish`,

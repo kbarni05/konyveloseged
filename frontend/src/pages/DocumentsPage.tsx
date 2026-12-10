@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Download, FileCheck2, FileSpreadsheet, Landmark, Trash2, Upload, X } from "lucide-react";
+import { Download, FileCheck2, FileSpreadsheet, Landmark, Trash2, Undo2, Upload, X } from "lucide-react";
 import { api } from "../api";
 import { Client, DocumentItem } from "../types";
 import PublishDialog from "../components/PublishDialog";
@@ -44,6 +44,12 @@ export default function DocumentsPage() {
   const [uploading, setUploading] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [bankPreview, setBankPreview] = useState<ParsedBankResult | null>(null);
+
+  const handleUnpublish = async (id: number) => {
+    if (!window.confirm("Visszavonod a jóváhagyást? A NAS-ra másolt fájl törlődik.")) return;
+    await api.unpublishDocument(id);
+    await load();
+  };
 
   const load = async () => {
     const [cls, dcs] = await Promise.all([
@@ -261,6 +267,15 @@ export default function DocumentsPage() {
                     >
                       <Download className="w-4 h-4" />
                     </button>
+                    {(d.notes || "").includes("RLB: ") && (
+                      <button
+                        onClick={() => handleUnpublish(d.id)}
+                        className="p-1.5 text-slate-500 hover:text-amber-600 rounded"
+                        title="Jóváhagyás visszavonása (a NAS-on lévő másolat törlése)"
+                      >
+                        <Undo2 className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       onClick={() => handleDelete(d.id)}
                       className="p-1.5 text-slate-400 hover:text-red-500 rounded"
